@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Pietersite messages
+Exec=/usr/libexec/pietersite/hello
+OnlyShowIn=KDE;
+NoDisplay=true

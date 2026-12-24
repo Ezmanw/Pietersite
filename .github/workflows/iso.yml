@@ -60,6 +60,10 @@ jobs:
     needs: iso
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        secure: ["", "1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -71,11 +75,13 @@ jobs:
           sudo chmod 666 /dev/kvm
           sudo mkdir -p /mnt/vm && sudo chmod 777 /mnt/vm
       - name: Install and start Pietersite
+        env:
+          SECURE: ${{ matrix.secure }}
         run: TMPDIR=/mnt/vm tests/e2e.sh iso/*.iso shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots
+          name: screenshots${{ matrix.secure && '-secure-boot' }}
           path: shots/
           retention-days: 14
 

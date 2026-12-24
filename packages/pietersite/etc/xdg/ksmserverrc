@@ -1,0 +1,3 @@
+# Start fresh, so switching between Game Mode and the desktop is quick and clean.
+[General]
+loginMode=emptySession

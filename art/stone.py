@@ -20,6 +20,7 @@ ap.add_argument("out"); ap.add_argument("--w", type=int, default=2560)
 ap.add_argument("--h", type=int, default=1600)
 ap.add_argument("--seed", type=int, default=9)
 ap.add_argument("--seam", type=float, default=.52, help="where blue turns to red, 0 to 1 across")
+ap.add_argument("--shards", type=int, default=58)
 a = ap.parse_args()
 PAD = 90                     # strands go wrong near the border, so grow extra and trim
 W, H = a.w + 2 * PAD, a.h + 2 * PAD
@@ -39,7 +40,7 @@ def noise(scale, octaves=4):
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 # shards: warped voronoi, stretched along one diagonal seam
 wx = xx + 95 * noise(420) + 14 * noise(60, 3); wy = yy + 95 * noise(420) + 14 * noise(60, 3)
-n = 58
+n = a.shards
 pts = np.c_[rng.uniform(-200, W + 200, n), rng.uniform(-200, H + 200, n)]
 s = np.array([1.0, 1.55])
 d, idx = cKDTree(pts * s).query(np.c_[wx.ravel(), wy.ravel()] * s, k=2, workers=-1)
@@ -88,4 +89,4 @@ def light(theta, lo=.28, hi=1.75):
     return lit / (1 + .18 * lit)
 save("albedo.png", col)
 save("fibre.png", np.stack([.5 + .5 * np.cos(2 * ang), .5 + .5 * np.sin(2 * ang), strand], -1))
-save("slab-day.png", light(.55)); save("slab-dim.png", light(1.5, .2, .9))
+save("slab.png", light(.55)); save("slab-calm.png", light(.55, .13, .62))

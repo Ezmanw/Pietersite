@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(dirname "$here")
 WORK=${WORK:?set WORK to the directory used for 10-base.sh}
-LEVEL=${LEVEL:-15}            # zstd level; use 1 for a quick test image
+LEVEL=${LEVEL:-19}            # zstd level; use 1 for a quick test image
 R=$WORK/merged; D=$WORK/debs; ISO=$WORK/iso; ART=$WORK/art
 OUT=${OUT:-$WORK/pietersite.iso}
 
@@ -11,8 +11,8 @@ unmount() { for m in proc sys dev run; do umount -l "$R/$m" 2>/dev/null || true;
 trap unmount EXIT; unmount
 
 echo "== artwork"
-if [ ! -f "$ART/wall/slab-day.png" ]; then
-  python3 "$repo/art/stone.py" "$ART/ui" --w 1920 --h 1200 --seam .8 & python3 "$repo/art/stone.py" "$ART/wall" --w 2560 --h 1600 & wait
+if [ ! -f "$ART/wall/slab-calm.png" ]; then
+  python3 "$repo/art/stone.py" "$ART/ui" --w 1920 --h 1200 --seam .8 & python3 "$repo/art/stone.py" "$ART/wall" --w 2560 --h 1600 --shards 26 --seam .55 --seed 21 & wait
 fi
 
 echo "== base"
@@ -27,7 +27,7 @@ echo "== packages"
 in_r apt-get update -qq
 for p in pietersite pietersite-legion-dkms pietersite-installer; do cp -a "$repo/packages/$p" "$D/$p"; done
 walls=$D/pietersite/usr/share/wallpapers/Pietersite/contents; mkdir -p "$walls/images"
-cp "$ART/wall/slab-day.png" "$walls/images/2560x1600.png"
+cp "$ART/wall/slab-calm.png" "$walls/images/2560x1600.png"
 ply=$D/pietersite/usr/share/plymouth/themes/pietersite
 rsvg-convert -w 800 "$repo/art/logo.svg" -o "$ply/rock.png"
 ui=$D/pietersite-installer/usr/lib/pietersite-installer/ui

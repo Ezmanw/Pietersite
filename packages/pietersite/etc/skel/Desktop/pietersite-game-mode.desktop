@@ -3,5 +3,5 @@ Type=Application
 Name=Game Mode
 Comment=Leave the desktop and play
 Exec=pietersite game
-Icon=pietersite
+Icon=input-gaming
 Categories=Game;

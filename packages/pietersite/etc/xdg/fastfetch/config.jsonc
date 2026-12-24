@@ -1,0 +1,4 @@
+{
+  "logo": { "source": "/usr/share/pietersite/rock.txt", "type": "file", "color": { "1": "38;2;221;63;28", "2": "38;2;63;120;220", "3": "white" } },
+  "modules": ["title", "separator", "os", "host", "kernel", "uptime", "packages", "de", "display", "cpu", "gpu", "memory", "disk", "battery", "break", "colors"]
+}

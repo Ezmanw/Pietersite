@@ -55,6 +55,8 @@ ca-certificates
 nano
 less
 bash-completion
+whiptail
+mokutil
 usbutils
 pciutils
 htop

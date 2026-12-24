@@ -41,5 +41,18 @@ v keys "$vm" meta_l wait:4; shot 16-menu
 v keys "$vm" esc wait:1 ctrl+alt+t wait:7 a:fastfetch ret wait:5; shot 17-terminal
 v keys "$vm" "a:sudo pietersite snapshot First try" ret wait:2 a:hunter22 ret wait:4 "a:sudo pietersite snapshots" ret wait:3 \
   "a:sudo apt-get update -qq && sudo apt-get install -y cowsay && /usr/games/cowsay apt works" ret wait:60; shot 18-apt
-v keys "$vm" "a:clear; sudo pietersite snapshots; systemctl --failed --no-pager; dkms status" ret wait:4; shot 19-health
-v keys "$vm" "a:pietersite game" ret; sleep 75; shot 20-after-game-mode
+v keys "$vm" "a:clear; systemctl --failed --no-pager; sudo dkms status; modinfo -n hid-lenovo-go-s; mokutil --sb-state; sudo journalctl -b -p err --no-pager | tail -n 12" ret wait:6; shot 19-health
+
+# Undo: cowsay was installed after snapshot 1, this file after that. One should go, the other stay.
+v keys "$vm" "a:clear; touch ~/still-here; sudo pietersite rollback 1" ret wait:4; shot 20-rollback
+v keys "$vm" "a:sudo reboot" ret; sleep 60
+v keys "$vm" ctrl+alt+t wait:7 "a:ls ~/still-here /usr/games/cowsay; findmnt -no OPTIONS /" ret wait:3; shot 21-after-rollback
+
+# Steam: asked for before it is set up, then downloaded for real.
+v keys "$vm" "a:clear; pietersite game" ret wait:8; shot 22-steam-first
+v keys "$vm" tab ret; sleep 150; shot 23-steam
+# Pretend Steam is ready, to see Game Mode fail politely: there is no real GPU here.
+if [ -n "${GAME:-1}" ]; then
+  v keys "$vm" alt+f4 wait:2 ctrl+alt+t wait:5 "a:clear; pietersite game" ret; sleep 75; shot 24-game-mode
+  v keys "$vm" ctrl+alt+t wait:6 "a:tail -n 25 ~/.config/pietersite/game-session.log" ret wait:3; shot 25-game-mode-log
+fi
