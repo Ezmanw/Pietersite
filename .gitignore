@@ -2,3 +2,7 @@ work/
 *.iso
 *.deb
 __pycache__/
+art/sounds/river/
+art/sounds/slate/
+art/sounds/kiln/
+art/sounds/*.mp3
