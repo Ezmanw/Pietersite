@@ -47,6 +47,9 @@ v keys "$vm" "a:clear; systemctl --failed --no-pager; sudo dkms status; modinfo 
 v keys "$vm" "a:clear; touch ~/still-here; sudo pietersite rollback 1" ret wait:4; shot 20-rollback
 v keys "$vm" "a:sudo reboot" ret; sleep 60
 v keys "$vm" ctrl+alt+t wait:7 "a:ls ~/still-here /usr/games/cowsay; findmnt -no OPTIONS /" ret wait:3; shot 21-after-rollback
+v keys "$vm" "a:test ! -e /usr/games/cowsay && test -e ~/still-here && echo ROLLBACK-WORKS | sudo tee /dev/ttyS0" ret wait:3 a:hunter22 ret wait:4
+grep -aq ROLLBACK-WORKS "$vm/serial.log" || { echo "Rollback didn't do what it should"; exit 1; }
+echo "Rollback works."
 
 # Steam: asked for before it is set up, then downloaded for real.
 v keys "$vm" "a:clear; pietersite game" ret wait:8; shot 22-steam-first

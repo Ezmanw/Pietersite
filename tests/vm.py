@@ -34,7 +34,7 @@ def start(d, args):
     subprocess.run(list(map(str, c)), check=True)
 
 NAMES = {" ": "spc", ".": "dot", "-": "minus", "/": "slash", "=": "equal", ";": "semicolon", ",": "comma", "'": "apostrophe"}
-SHIFT = {"|": "backslash", ">": "dot", "_": "minus", "&": "7", "*": "8", '"': "apostrophe", ":": "semicolon", "$": "4", "(": "9", ")": "0", "~": "grave_accent", "?": "slash"}
+SHIFT = {"!": "1", "|": "backslash", ">": "dot", "_": "minus", "&": "7", "*": "8", '"': "apostrophe", ":": "semicolon", "$": "4", "(": "9", ")": "0", "~": "grave_accent", "?": "slash"}
 def keys(d, ks):
     cmds = []
     def press(*q): cmds.extend([("send-key", {"keys": [{"type": "qcode", "data": x} for x in q], "hold-time": 60}), ("sleep", .16)])

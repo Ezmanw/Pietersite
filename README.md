@@ -6,8 +6,10 @@ A gaming OS for handhelds that is still a normal Debian. It starts Steam in
 Game Mode like SteamOS does, has a KDE desktop behind it, and `apt install`
 just works, because the system isn't locked.
 
-> **Early alpha.** It has been installed and started in a virtual machine. It has
-> not been tested on a real handheld yet. The first target is the Lenovo Legion Go S.
+> **Early alpha, not tested on a real handheld yet.** Every build is installed in a virtual
+> machine, with Secure Boot off and on, up to the desktop and Steam's sign-in screen.
+> Game Mode needs a real graphics chip, so nobody has seen it run yet.
+> The first target is the Lenovo Legion Go S.
 
 ## Install
 
@@ -17,7 +19,8 @@ just works, because the system isn't locked.
 2. Get the ISO: open the latest green run under
    [Actions](https://github.com/Ezmanw/Pietersite/actions), download `pietersite-iso` and unzip it.
 3. Write it to a USB stick (8 GB or more) with [balenaEtcher](https://etcher.balena.io), or Rufus in DD mode.
-4. With the handheld off, hold **Volume Up** and press **Power**, then choose the USB stick.
+4. With the handheld off, hold **Volume Up** and press **Power**, keep holding until a menu appears,
+   then pick the boot menu and the USB stick. If it refuses to start, turn Secure Boot off in the BIOS from the same menu.
 5. Follow the installer. It works with the controls, the touchscreen or a keyboard.
    **It erases the whole drive you pick.**
 
