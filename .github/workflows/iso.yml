@@ -45,6 +45,8 @@ jobs:
           WORK="$RUNNER_TEMP/work" OUT="$PWD/out/$name.iso" build/20-image.sh
           cp "$RUNNER_TEMP/work/pietersite.packages" "out/$name.packages.txt"
           cd out && sha256sum ./*.iso | tee "$name.sha256"
+      - name: Check the installer opens
+        run: tests/installer-opens.sh "$RUNNER_TEMP/work/rootfs" "$RUNNER_TEMP/work/debs/pietersite-installer"
       - uses: actions/upload-artifact@v4
         with:
           name: pietersite-iso

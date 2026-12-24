@@ -1,7 +1,7 @@
 import QtQuick
-Canvas {
-    property color fill: ui.red
-    onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
-    onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = fill; c.beginPath()
-        c.moveTo(0, 0); c.lineTo(width, 0); c.lineTo(width - height * slab.lean, height); c.lineTo(0, height); c.fill() }
+// A bar whose right end is cut at the slab's angle. The left end leans too,
+// but that part is always off the screen.
+Rectangle {
+    color: ui.red; antialiasing: true
+    transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -slab.lean, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1) }
 }

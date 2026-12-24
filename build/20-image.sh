@@ -31,16 +31,22 @@ cp "$ART/wall/slab-day.png" "$walls/images/2560x1600.png"
 ply=$D/pietersite/usr/share/plymouth/themes/pietersite
 rsvg-convert -w 800 "$repo/art/logo.svg" -o "$ply/rock.png"
 ui=$D/pietersite-installer/usr/lib/pietersite-installer/ui
+rsvg-convert -w 440 "$repo/art/logo.svg" -o "$ui/ball.png"
+python3 "$repo/art/sounds.py" "$(dirname "$ui")/sounds"
 cp "$ART/ui/albedo.png" "$ART/ui/fibre.png" "$ui/"
 # The shader compiler is only needed here, so it runs from a scratch copy.
-if [ ! -f "$ART/stone.frag.qsb" ] || [ "$ui/stone.frag" -nt "$ART/stone.frag.qsb" ]; then
+mkdir -p "$ART/qsb"
+if ! cmp -s <(cat "$ui"/*.frag) "$ART/qsb/source"; then
   in_r apt-get install -y -qq --no-install-recommends qt6-shader-baker >/dev/null
-  cp "$ui/stone.frag" "$R/tmp/"
-  in_r /usr/lib/qt6/bin/qsb --glsl "300 es,330" -o /tmp/stone.frag.qsb /tmp/stone.frag
-  cp "$R/tmp/stone.frag.qsb" "$ART/"; rm -f "$R"/tmp/stone.frag*
+  for s in "$ui"/*.frag; do
+    cp "$s" "$R/tmp/"; n=$(basename "$s")
+    in_r /usr/lib/qt6/bin/qsb --glsl "300 es,330" -o "/tmp/$n.qsb" "/tmp/$n"
+    cp "$R/tmp/$n.qsb" "$ART/qsb/"; rm -f "$R/tmp/$n" "$R/tmp/$n.qsb"
+  done
+  cat "$ui"/*.frag >"$ART/qsb/source"
   in_r apt-get purge -y -qq --autoremove qt6-shader-baker >/dev/null
 fi
-cp "$ART/stone.frag.qsb" "$ui/"
+cp "$ART"/qsb/*.qsb "$ui/"
 for p in pietersite pietersite-legion-dkms pietersite-installer; do
   chown -R root:root "$D/$p"; dpkg-deb -b --root-owner-group -Zzstd -z3 "$D/$p" "$D/$p.deb" >/dev/null; done
 mkdir "$R/tmp/debs"; cp "$D"/*.deb "$R/tmp/debs/"

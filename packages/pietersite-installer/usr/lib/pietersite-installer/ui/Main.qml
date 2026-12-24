@@ -11,8 +11,8 @@ Item {
 
     function go(p) { trail = trail.concat([page]); page = p }
     function back() { if (!trail.length || page === "install" || page === "end" || page === "joining") return
-                      const t = trail.slice(); page = t.pop(); trail = t }
-    function begin() { trail = []; done = 0; doing = "Preparing the drive"; page = "install"; bridge.install(JSON.stringify(cfg)); cfg.password = "" }
+                      win.play("back"); const t = trail.slice(); page = t.pop(); trail = t }
+    function begin() { win.play("start"); trail = []; done = 0; doing = "Preparing the drive"; page = "install"; bridge.install(JSON.stringify(cfg)); cfg.password = "" }
     function gb(n) { return n > 9.5e11 ? (n / 1e12).toFixed(n % 1e12 < 5e10 ? 0 : 1) + " TB" : Math.round(n / 1e9) + " GB" }
     function diskName(d) { return d.kind === "sd" ? "SD card" : d.kind === "usb" ? (d.model || "USB drive") : "Internal drive" }
 
@@ -20,27 +20,36 @@ Item {
         function onDisksReady(j) { win.disks = JSON.parse(j) }
         function onWifiReady(j) { win.wifi = JSON.parse(j) }
         function onWifiJoined(ok) { if (ok) { const t = win.trail.slice(); while (t.length && t[t.length - 1] !== "wifi") t.pop(); win.trail = t; win.page = "disk" }
-                                    else { win.wifiNote = "Couldn't join " + win.ssid + ". Check the password and try again."; win.trail = ["start"]; win.page = "wifi" } }
+                                    else { win.play("error"); win.wifiNote = "Couldn't join " + win.ssid + ". Check the password and try again."; win.trail = ["start"]; win.page = "wifi" } }
         function onProgress(p, s) { win.done = p; win.doing = s }
-        function onFailed(s) { win.trouble = s; win.page = "failed" }
-        function onFinished() { win.done = 1; win.page = "end" } }
+        function onFailed(s) { win.play("error"); pong.mode = "off"; win.trouble = s; win.page = "failed" }
+        function onFinished() { win.play("done"); win.done = 1; win.page = "end" } }
 
-    property bool aDown: false
+    property bool aDown: false; property bool bDown: false
+    function play(n, k) { bridge.play(n, k === undefined ? 1 : k) }
     Keys.onPressed: e => {
         e.accepted = true
         const k = e.key === Qt.Key_Enter ? Qt.Key_Return : e.key
         if (k === Qt.Key_Return) { if (e.isAutoRepeat) return; aDown = true }
+        if (k === Qt.Key_Escape) bDown = true
+        if (page === "install" || pong.active) { if (!e.isAutoRepeat) pong.key(k, true); return }
         if (k === Qt.Key_Escape) { win.back(); return }
         if (body.item && body.item.key) body.item.key(k, e.text)
     }
-    Keys.onReleased: e => { if (!e.isAutoRepeat && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) aDown = false }
+    Keys.onReleased: e => {
+        if (e.isAutoRepeat) return
+        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) aDown = false
+        if (e.key === Qt.Key_Escape) bDown = false
+        pong.key(e.key, false)
+    }
 
     // ---- the stone
-    Image { id: albedo; source: "albedo.png"; visible: false }
-    Image { id: fibre; source: "fibre.png"; visible: false }
+    Image { id: stoneAlbedo; source: "albedo.png"; visible: false }
+    Image { id: stoneFibre; source: "fibre.png"; visible: false }
     ShaderEffect {
+        id: stone
         anchors.centerIn: parent; width: Math.max(win.width, win.height * 1.6); height: width / 1.6
-        property variant albedo: albedo; property variant fibre: fibre
+        property variant albedo: stoneAlbedo; property variant fibre: stoneFibre
         property real polish: win.page === "install" || win.page === "failed" ? win.done : 1
         Behavior on polish { enabled: win.page === "install"; NumberAnimation { duration: 700 } }
         // Every page turn tilts the stone a little, and it never sits quite still.
@@ -58,10 +67,10 @@ Item {
         id: ui; width: win.width / win.k; height: win.height / win.k; scale: win.k; transformOrigin: Item.TopLeft
         readonly property string face: "Overpass"
         readonly property color ink: "#f3f1ee"; readonly property color quiet: "#93a1b8"
-        readonly property color red: "#c8202f"; readonly property color blue: "#2c6fd6"; readonly property color key: "#18233a"
+        readonly property color red: "#cc3616"; readonly property color blue: "#2a5cb0"; readonly property color key: "#18233a"
 
         // ---- the slab everything is written on
-        Canvas {
+        Item {
             id: slab
             readonly property real lean: .16; readonly property real margin: 110
             readonly property bool open: win.page !== "install" && win.page !== "end"
@@ -69,9 +78,7 @@ Item {
             function edgeAt(y) { return width - y * lean }
             width: 1240; height: ui.height; x: open ? 0 : -width - 20
             Behavior on x { NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
-            onHeightChanged: requestPaint()
-            onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = "#0a101c"; c.beginPath()
-                c.moveTo(0, 0); c.lineTo(width, 0); c.lineTo(edgeAt(height), height); c.lineTo(0, height); c.fill() }
+            Bar { width: parent.width; height: parent.height; color: "#0a101c" }
             Loader {
                 id: body; x: slab.margin; y: 96; width: slab.textW; height: ui.height - 96 - 130
                 sourceComponent: ({ start: pStart, wifi: pWifi, wifipass: pWifiPass, joining: pJoining, disk: pDisk, name: pName, password: pPassword,
@@ -86,38 +93,41 @@ Item {
 
         // ---- while it installs, there is nothing on screen but the stone being polished
         Item {
-            anchors.fill: parent; visible: opacity > 0; opacity: win.page === "install" ? 1 : 0
+            anchors.fill: parent; visible: opacity > 0; opacity: win.page === "install" && !pong.active ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 500 } }
-            Canvas { id: tab; width: 860; height: 300; anchors.bottom: parent.bottom
-                onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = "#0a101c"; c.beginPath(); c.moveTo(0, 0); c.lineTo(width, 0)
-                    c.lineTo(width - height * .16, height); c.lineTo(0, height); c.fill() } }
+            Bar { width: 860; height: 300; anchors.bottom: parent.bottom; color: "#0a101c" }
             Text { x: 104; anchors.baseline: parent.bottom; anchors.baselineOffset: -104; text: Math.floor(win.done * 100) + "%"; color: ui.ink
                    font { family: ui.face; pixelSize: 170; weight: Font.Black; features: { "tnum": 1 } } }
             Text { x: 112; anchors.baseline: parent.bottom; anchors.baselineOffset: -46; text: win.doing; color: ui.quiet; font { family: ui.face; pixelSize: 32 } }
+            Rectangle { anchors { right: parent.right; bottom: parent.bottom; margins: 48 } width: pongHint.width + 64; height: 88; color: "#0a101c"
+                Hint { id: pongHint; anchors.centerIn: parent; letter: "A"; label: "Ping Pong"; onHit: pong.open() } }
         }
         Item {
-            anchors.fill: parent; visible: win.page === "end"
-            Canvas { width: 1120; height: 420; anchors.bottom: parent.bottom
-                onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = "#0a101c"; c.beginPath(); c.moveTo(0, 0); c.lineTo(width, 0)
-                    c.lineTo(width - height * .16, height); c.lineTo(0, height); c.fill() } }
+            anchors.fill: parent; visible: win.page === "end" && !pong.active
+            Bar { width: 1120; height: 420; anchors.bottom: parent.bottom; color: "#0a101c" }
             Text { x: 110; anchors.baseline: parent.bottom; anchors.baselineOffset: -290; text: "It's yours."; color: ui.ink
                    font { family: ui.face; pixelSize: 104; weight: Font.Black } }
             Text { x: 110; anchors.baseline: parent.bottom; anchors.baselineOffset: -222; text: "Restart, then pull out the USB stick when the screen goes dark."; color: ui.quiet
                    font { family: ui.face; pixelSize: 32 } }
-            Bar { anchors.bottom: parent.bottom; anchors.bottomMargin: 60; height: 104; width: 1120 - 256 * .16
+            Bar { anchors.bottom: parent.bottom; anchors.bottomMargin: 60; height: 104; width: 1120 - 256 * .16 }
+            Item { anchors.bottom: parent.bottom; anchors.bottomMargin: 60; height: 104; width: 1060
                 Text { x: 110; anchors.verticalCenter: parent.verticalCenter; text: "Restart"; color: ui.ink; font { family: ui.face; pixelSize: 40; weight: Font.DemiBold } }
                 TapHandler { onTapped: bridge.restart() } }
-            Connections { target: win; function onADownChanged() { if (win.aDown && win.page === "end") bridge.restart() } }
+            Connections { target: win; function onADownChanged() { if (win.aDown && win.page === "end" && !pong.active) bridge.restart() } }
         }
     }
 
-    component Hint: Row {
+    Pong { id: pong; width: ui.width; height: ui.height; scale: win.k; transformOrigin: Item.TopLeft
+           visible: win.page === "install" || active; progress: win.done; doing: win.doing; finished: win.page === "end"
+           onSound: (n, k) => win.play(n, k || 1) }
+
+    component Hint: Item {
         property string letter; property string label; signal hit()
-        spacing: 16
-        Rectangle { width: 46; height: 46; radius: 23; color: "transparent"; border { color: ui.ink; width: 3 }
-            Text { anchors.centerIn: parent; text: letter; color: ui.ink; font { family: ui.face; pixelSize: 27; weight: Font.Bold } } }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: label; color: ui.ink; font { family: ui.face; pixelSize: 29 } }
-        TapHandler { onTapped: hit() }
+        width: cap.x + cap.width; height: 59
+        Btn { id: face; letter: parent.letter; down: tap.pressed || (parent.letter === "A" ? win.aDown : win.bDown) }
+        TextMetrics { id: cm; font: cap.font; text: "H" }
+        Text { id: cap; x: 72; y: 27 - baselineOffset + cm.tightBoundingRect.height / 2; text: parent.label; color: ui.ink; font { family: ui.face; pixelSize: 31; weight: Font.Medium } }
+        TapHandler { id: tap; margin: 20; onTapped: parent.hit() }
     }
     component Head: Column {
         property string title; property string sub: ""
@@ -129,16 +139,16 @@ Item {
     component ListPage: Item {
         property alias title: h.title; property alias sub: h.sub; property alias rows: r.rows; property alias at: r.at
         signal chosen(int i)
-        function key(k) { return r.key(k) }
+        function key(k) { const a = r.at, d = r.key(k); if (r.at !== a) win.play("move"); return d }
         Head { id: h }
-        Rows { id: r; y: h.height + 48; width: parent.width; height: parent.height - y; onChosen: i => parent.chosen(i) }
+        Rows { id: r; y: h.height + 48; width: parent.width; height: parent.height - y; onChosen: i => { win.play("select"); parent.chosen(i) } }
     }
     component TypePage: Item {
         property alias title: h.title; property alias sub: h.sub; property alias text: kb.text; property alias secret: kb.secret; property alias placeholder: kb.placeholder
         signal chosen()
-        function key(k, t) { return kb.key(k, t) }
+        function key(k, t) { const f = kb.r + "," + kb.c, w = kb.text; const r = kb.key(k, t); if (kb.text !== w) win.play("key"); else if (kb.r + "," + kb.c !== f) win.play("move"); return r }
         Head { id: h }
-        Typing { id: kb; y: Math.min(h.height + 40, parent.height - height); width: parent.width; onDone: parent.chosen() }
+        Typing { id: kb; y: Math.min(h.height + 40, parent.height - height); width: parent.width; onDone: { win.play("select"); parent.chosen() } }
     }
 
     Component { id: pStart; ListPage {
@@ -200,7 +210,8 @@ Item {
             transitions: [ Transition { to: ""; NumberAnimation { property: "fill"; duration: 200 } },
                            Transition { from: ""; NumberAnimation { property: "fill"; duration: 2000 } } ]
             onFillChanged: if (fill >= 1) win.begin()
-            Bar { anchors.fill: parent; fill: ui.key }
+            Connections { target: win.page === "confirm" ? body.item : null; function onHoldingChanged() { if (body.item.holding) win.play("hold"); else bridge.hush() } }
+            Bar { width: parent.width; height: parent.height; color: ui.key }
             Item { height: parent.height; width: parent.width * hold.fill; clip: true; Bar { width: hold.width; height: hold.height } }
             Text { x: slab.margin; anchors.verticalCenter: parent.verticalCenter; text: "Hold to erase and install"; color: ui.ink; font { family: ui.face; pixelSize: 42; weight: Font.DemiBold } }
             MouseArea { anchors.fill: parent; onPressed: parent.parent.touch = true; onReleased: parent.parent.touch = false; onCanceled: parent.parent.touch = false }

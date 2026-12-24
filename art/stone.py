@@ -73,8 +73,8 @@ def ramp(t, stops):
     t = np.clip(t, 0, 1); xs = np.linspace(0, 1, len(stops)); st = np.array([C(q) for q in stops])
     return np.stack([np.interp(t, xs, st[:, k]) for k in range(3)], -1).astype(np.float32)
 v = np.clip(strand * 0.85 + 0.12 * noise(240, 2) + 0.05, 0, 1)
-blue = ramp(v, ["04070f", "0a1a3a", "123a7c", "2f6fc4", "9cc4ea"])
-rust = ramp(v, ["0d0304", "3a0a10", "8a1420", "cf2f2c", "f0a070"])
+blue = ramp(v, ["03050c", "08142f", "0d2a60", "2252a0", "86b0dc"])
+rust = ramp(v, ["0d0403", "3f0c07", "981f0e", "dc401d", "f5aa78"])
 col = blue * (1 - red[..., None]) + rust * red[..., None]
 # healed cracks: dark, with a thin line of quartz in a few of them
 crack = np.exp(-(edge / 7.0) ** 2); quartz = np.exp(-((edge - 1) / 1.6) ** 2) * np.clip(noise(300, 2) - .7, 0, 1)

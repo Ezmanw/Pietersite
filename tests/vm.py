@@ -28,7 +28,7 @@ def start(d, args):
          "-drive", f"if=pflash,format=raw,readonly=on,file={code}", "-drive", f"if=pflash,format=raw,file={vars_}",
          "-drive", f"file={disk},if=none,id=d,cache=unsafe", "-device", "nvme,drive=d,serial=pietersite,bootindex=2",
          "-device", "virtio-vga,xres=1920,yres=1200", "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
-         "-nic", "user,model=virtio-net-pci", "-device", "virtio-rng-pci",
+         "-nic", "user,model=virtio-net-pci", "-device", "virtio-rng-pci", "-audiodev", f"wav,id=a,path={d}/audio.wav", "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=a",
          "-display", "none", "-serial", f"file:{d}/serial.log", "-qmp", f"unix:{d}/qmp,server,nowait", "-daemonize"]
     if "--iso" in args: c += ["-drive", f"file={args[args.index('--iso')+1]},if=none,id=u,format=raw,readonly=on", "-device", "usb-storage,drive=u,bootindex=1"]
     subprocess.run(list(map(str, c)), check=True)

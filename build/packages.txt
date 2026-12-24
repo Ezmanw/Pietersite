@@ -68,6 +68,7 @@ mesa-va-drivers
 libgl1-mesa-dri
 vulkan-tools
 pipewire
+pipewire-bin
 pipewire-pulse
 pipewire-alsa
 wireplumber

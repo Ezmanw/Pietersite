@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The installer's window. Everything that touches a disk is in pietersite-install."""
-import json, os, subprocess, sys, threading, time
+import array, fcntl, json, os, subprocess, sys, threading, time, wave
 from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot, Property, QUrl, Qt, QEvent, QCoreApplication
 from PySide6.QtGui import QGuiApplication, QKeyEvent
@@ -8,12 +8,19 @@ from PySide6.QtQuick import QQuickView
 
 HERE = Path(__file__).resolve().parent
 DEMO = "--demo" in sys.argv
+# Some drivers lose text drawn over boxes when Qt uses a depth buffer for 2D.
+os.environ.setdefault("QSG_NO_DEPTH_BUFFER", "1")
 
 class Bridge(QObject):
     disksReady = Signal(str); wifiReady = Signal(str); wifiJoined = Signal(bool, str)
     progress = Signal(float, str); failed = Signal(str); finished = Signal()
 
     def bg(self, f, *a): threading.Thread(target=f, args=a, daemon=True).start()
+
+    @Slot(str, float)
+    def play(self, name, k): self.sound.play(name); self.rumble.play(name, k)
+    @Slot()
+    def hush(self): self.sound.hush("hold"); self.rumble.hush("hold")
 
     @Slot()
     def findDisks(self):
@@ -66,7 +73,7 @@ class Bridge(QObject):
     def install(self, cfg):
         def go():
             if DEMO:
-                for i in range(101): self.progress.emit(i / 100, "Copying the system"); time.sleep(.12)
+                for i in range(101): self.progress.emit(i / 100, "Copying the system"); time.sleep(.3)
                 return self.finished.emit()
             p = subprocess.Popen(["pietersite-install", "--yes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             p.stdin.write(cfg); p.stdin.close(); err = ""
@@ -84,11 +91,89 @@ class Bridge(QObject):
     @Slot()
     def shutdown(self): QCoreApplication.quit() if DEMO else subprocess.run(["systemctl", "poweroff"])
 
+class Sound(threading.Thread):
+    """Mixes short sounds into one steady stream, so nothing waits for a player to start.
+    There's no user session on the USB stick, so bring up PipeWire ourselves.
+    If any of it fails the installer is just quiet."""
+    STEP = 480  # 10 ms
+    def __init__(self):
+        super().__init__(daemon=True); self.bank = {}; self.live = []; self.lock = threading.Lock()
+        for f in (HERE / "sounds").glob("*.wav"):
+            with wave.open(str(f)) as w: a = array.array("h"); a.frombytes(w.readframes(w.getnframes())); self.bank[f.stem] = a
+        self.start()
+    def play(self, name):
+        with self.lock:
+            if name in self.bank: self.live = self.live[-7:] + [[name, 0, 1.0]]
+    def hush(self, name):
+        with self.lock:
+            for v in self.live:
+                if v[0] == name: v[2] = .85   # fades out fast
+    def run(self):
+        try:
+            if not DEMO:
+                quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(["pipewire"], **quiet); time.sleep(1); subprocess.Popen(["wireplumber"], **quiet); time.sleep(2)
+                subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "60%"], timeout=10, **quiet)
+            p = subprocess.Popen(["pw-cat", "-p", "--raw", "--format", "s16", "--rate", "48000", "--channels", "1", "--latency", "20ms", "-"],
+                                 stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+            fcntl.fcntl(p.stdin, fcntl.F_SETPIPE_SZ, 4096)
+            silence = bytes(self.STEP * 2); gains = {}
+            while True:
+                with self.lock:
+                    voices = [(v, self.bank[v[0]][v[1]:v[1] + self.STEP]) for v in self.live]
+                    for v in self.live: v[1] += self.STEP
+                if not voices: p.stdin.write(silence); continue
+                buf = [0.0] * self.STEP
+                for v, chunk in voices:
+                    g = gains[id(v)] = gains.get(id(v), 1.0) * v[2]
+                    for i, s in enumerate(chunk): buf[i] += s * g
+                p.stdin.write(array.array("h", [max(-32767, min(32767, int(x))) for x in buf]).tobytes())
+                with self.lock: self.live = [v for v in self.live if v[1] < len(self.bank[v[0]]) and gains.get(id(v), 1) > .001]
+                gains = {id(v): gains.get(id(v), 1.0) for v in self.live}
+        except (OSError, subprocess.SubprocessError): pass
+
+class Rumble(threading.Thread):
+    """Plays the patterns in haptics.json on every gamepad that can shake."""
+    def __init__(self):
+        super().__init__(daemon=True); self.pads = {}; self.job = None; self.new = threading.Condition()
+        self.bank = json.loads((HERE / "haptics.json").read_text()); self.start()
+    def add(self, d):
+        from evdev import ecodes as e
+        if e.FF_RUMBLE in d.capabilities().get(e.EV_FF, []): self.pads[d.path] = [d, -1]
+    def drop(self, d): self.pads.pop(d.path, None)
+    def play(self, name, k=1.0):
+        if name in self.bank:
+            with self.new: self.job = (name, k); self.new.notify()
+    def hush(self, name):
+        with self.new:
+            if self.job and self.job[0] == name: self.job = None; self.new.notify()
+    def set(self, heavy, light, ms):
+        from evdev import ecodes as e, ff
+        for path, pad in list(self.pads.items()):
+            try:
+                r = ff.EffectType(ff_rumble_effect=ff.Rumble(strong_magnitude=int(heavy * 65535), weak_magnitude=int(light * 65535)))
+                pad[1] = pad[0].upload_effect(ff.Effect(e.FF_RUMBLE, pad[1], 0, ff.Trigger(0, 0), ff.Replay(ms + 30, 0), r))
+                pad[0].write(e.EV_FF, pad[1], 1)
+            except OSError: self.pads.pop(path, None)
+    def run(self):
+        while True:
+            with self.new:
+                while self.job is None: self.new.wait()
+                job = self.job
+            for heavy, light, ms in self.bank[job[0]]:
+                self.set(heavy * job[1], light * job[1], ms)
+                with self.new:
+                    if self.new.wait_for(lambda: self.job is not job, ms / 1000): break   # something newer, or told to stop
+            else:
+                with self.new:
+                    if self.job is job: self.job = None
+            if self.job is None: self.set(0, 0, 10)
+
 class Pads(QObject):
     """Turns gamepads into arrow keys, Return and Escape."""
     key = Signal(int, bool)
-    def __init__(self):
-        super().__init__(); threading.Thread(target=self.watch, daemon=True).start()
+    def __init__(self, rumble):
+        super().__init__(); self.rumble = rumble; threading.Thread(target=self.watch, daemon=True).start()
     def watch(self):
         try: import evdev
         except ImportError: return
@@ -109,7 +194,7 @@ class Pads(QObject):
                    e.BTN_DPAD_LEFT: Qt.Key_Left, e.BTN_DPAD_RIGHT: Qt.Key_Right, e.BTN_WEST: Qt.Key_Backspace, e.BTN_START: Qt.Key_Return}
         axes = {e.ABS_X: (Qt.Key_Left, Qt.Key_Right), e.ABS_HAT0X: (Qt.Key_Left, Qt.Key_Right),
                 e.ABS_Y: (Qt.Key_Up, Qt.Key_Down), e.ABS_HAT0Y: (Qt.Key_Up, Qt.Key_Down)}
-        held = {}; stop = threading.Event()
+        self.rumble.add(d); held = {}; stop = threading.Event()
         def repeat():
             while not stop.wait(.03):
                 now = time.monotonic()
@@ -117,7 +202,8 @@ class Pads(QObject):
                     if now > t: held[a] = (k, now + .09); self.key.emit(k, True)
         threading.Thread(target=repeat, daemon=True).start()
         def hold(src, k):
-            held.pop(src, None)
+            was = held.pop(src, None)
+            if was: self.key.emit(was[0], False)
             if k is not None: self.key.emit(k, True); held[src] = (k, time.monotonic() + .4)
         state = {}
         try:
@@ -131,10 +217,10 @@ class Pads(QObject):
                     s = -1 if v < -.6 else 1 if v > .6 else 0 if abs(v) < .35 else state.get(ev.code, 0)
                     if s != state.get(ev.code, 0): state[ev.code] = s; hold(ev.code, axes[ev.code][s > 0] if s else None)
         except OSError: pass
-        stop.set(); seen.discard(path)
+        stop.set(); self.rumble.drop(d); seen.discard(path)
 
 def main():
-    app = QGuiApplication(sys.argv); bridge = Bridge(); pads = Pads(); view = QQuickView()
+    app = QGuiApplication(sys.argv); bridge = Bridge(); bridge.sound = Sound(); bridge.rumble = Rumble(); pads = Pads(bridge.rumble); view = QQuickView()
     view.rootContext().setContextProperty("bridge", bridge)
     view.setResizeMode(QQuickView.SizeRootObjectToView); view.setColor("#05070d")
     view.setSource(QUrl.fromLocalFile(str(HERE / "ui/Main.qml")))
