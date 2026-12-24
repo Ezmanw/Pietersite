@@ -1,66 +1,72 @@
 #!/usr/bin/env python3
-"""Sounds for the installer: pebbles and slabs touching, in a small room.
+"""Cut the installer's sounds out of real recordings of rocks.
 
-Nothing here is a note. Each contact is a short, uneven push into a body with a
-few dozen unrelated resonances, high ones dying first. Contacts bounce, grit
-moves, and every sound is made several times over so no two presses match.
+usage: sounds.py RECORDINGS_DIR OUT_DIR      (needs ffmpeg; missing recordings are downloaded)
+
+The recordings are from the Sunset Editorial and USC film sound libraries,
+which their owners put in the public domain (CC0) on archive.org. The only
+tricks are cutting, fading, filtering and speed: a big rock played faster is a
+small rock. The finished files are kept in the repo, so a build doesn't need this.
 """
-import os, sys, wave
+import os, subprocess, sys, urllib.parse, wave
 import numpy as np
-from scipy.signal import fftconvolve, butter, sosfilt
-SR = 48000; out = sys.argv[1]; os.makedirs(out, exist_ok=True); rng = np.random.default_rng(11)
-U = rng.uniform
-
-def band(x, lo, hi): return sosfilt(butter(2, [lo, hi], "band", fs=SR, output="sos"), x)
-class Body:
-    """One object. Its resonances stay the same between hits; how hard each one is excited doesn't."""
-    def __init__(self, low, high, n, ring):
-        self.f = np.sort(np.exp(U(np.log(low), np.log(high), n))); self.a = U(.3, 1, n) * (self.f / low) ** -.55
-        self.d = ring * (self.f / low) ** -.75 * U(.6, 1.4, n)
-    def hit(self, hard=1.0, soft=.0006, d=.35):
-        n = int(SR * d); x = np.arange(n) / SR; k = max(3, int(SR * soft * U(.85, 1.2) / hard ** .4))
-        push = np.sin(np.pi * np.arange(k) / k) ** 1.5 * (1 + .5 * rng.standard_normal(k))      # skin of the stone is rough
-        y = np.zeros(n)
-        for f, a, t in zip(self.f, self.a, self.d): y += a * U(.45, 1) * np.sin(2 * np.pi * f * U(.997, 1.003) * x + U(0, .6)) * np.exp(-x / t)
-        y = fftconvolve(y, push)[:n]; y /= np.abs(y).max()
-        g = band(rng.standard_normal(n), 1800, 9000) * np.exp(-x / U(.0015, .004)); y += .35 * g / np.abs(g).max()
-        return y * hard
-def grit(d, lo, hi, rate):
-    """Lots of tiny grains catching as one surface drags over another. rate(t) is grains per second."""
-    n = int(SR * d); y = np.zeros(n + 2000); t = 0
-    while t < d:
-        t += rng.exponential(1 / max(1, rate(t / d))); i = int(t * SR)
-        if i < n: k = rng.integers(40, 400); y[i:i + k] += rng.pareto(2.2) * rng.standard_normal(k) * np.exp(-np.arange(k) / (k / 5))
-    y = np.tanh(y[:n] / 3); return band(y, lo, hi)
+from scipy.signal import butter, sosfilt, sosfiltfilt
+SR = 48000; src, out = sys.argv[1:3]; os.makedirs(src, exist_ok=True); os.makedirs(out, exist_ok=True); rng = np.random.default_rng(5)
+FILES = {
+    "heavy": ("SSE_Library_ROCKS", "CRASH & DEBRIS/ROCKCrsh_Heavy stone falling onto stone_CS_USC.wav"),
+    "wall": ("Red_Library_Foley_Props_4", "R26-22-Hitting Objects on Stone Wall with Breakage.wav"),
+    "rocks": ("SSE_Library_NATURAL_DISASTER", "NATDAval_Rocks falling_CS_USC.wav"),
+}
+def load(k):
+    p = f"{src}/{k}.wav"
+    if not os.path.exists(p): subprocess.run(["curl", "-fsSL", "-o", p, f"https://archive.org/download/{FILES[k][0]}/" + urllib.parse.quote(FILES[k][1])], check=True)
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", p, "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    return sosfiltfilt(butter(2, 45, "high", fs=SR, output="sos"), np.frombuffer(raw, "<i2") / 32768)
+tape = {k: load(k) for k in FILES}
+def onsets(y, apart, drop):
+    """Where each hit starts, to the millisecond."""
+    h = 48; e = np.sqrt(np.convolve(y ** 2, np.ones(240) / 240, "same")[::h]); big = e > e.max() * drop; r = []
+    for i in np.nonzero(big)[0]:
+        if not r or (i - r[-1]) * h / SR > apart:
+            j = i
+            while j > 0 and e[j] > e[i] * .12 and i - j < 40: j -= 1
+            r.append(j)
+        # stay inside the same hit until it has been quiet for a while
+        elif (i - r[-1]) * h / SR <= apart: pass
+    return [i * h / SR for i in r]
+drops = onsets(tape["heavy"], 1.4, .25)
+hits = [t for t in onsets(tape["wall"], 2.0, .22) if t > 2]      # before that it is someone announcing the take
+print("drops", np.round(drops, 2), "hits", np.round(hits, 2))
+def cut(k, at, length, speed=1.0, lead=.002):
+    """length is how long it lasts once sped up."""
+    y = tape[k]; n = int(length * SR); pos = (at - lead * speed) * SR + np.arange(n) * speed
+    if speed > 1: y = sosfiltfilt(butter(4, min(.95, .9 / speed), output="sos"), y[max(0, int(pos[0]) - 4800):int(pos[-1]) + 4800]); pos -= max(0, int((at - lead * speed) * SR) - 4800)
+    z = np.interp(pos, np.arange(len(y)), y); x = np.arange(n) / n; z *= np.minimum(1, np.arange(n) / 48) * np.where(x > .35, .5 + .5 * np.cos(np.pi * (x - .35) / .65), 1)
+    return z / np.abs(z).max()
+def low(y, f): return sosfilt(butter(2, f, "low", fs=SR, output="sos"), y)
 def put(*parts):
     y = np.zeros(max(int(a * SR) + len(p) for a, p in parts))
     for a, p in parts: i = int(a * SR); y[i:i + len(p)] += p
     return y
-n = int(SR * .22); room = rng.standard_normal(n) * np.exp(-np.arange(n) / (SR * .035)); room = band(room, 250, 4500); room[:int(.004 * SR)] = 0; room /= np.sqrt((room ** 2).sum())
-def save(name, peak, make, takes=4, wet=.16):
-    for i in range(takes):
-        y = make(); y = np.concatenate([y, np.zeros(int(.2 * SR))]); w = fftconvolve(y, room)[:len(y)]
-        y = np.tanh(1.3 * (y / np.abs(y).max() + wet * w / np.abs(w).max())); y = sosfilt(butter(1, 11000, fs=SR, output="sos"), y)
-        loud = np.nonzero(np.abs(y) > .001 * np.abs(y).max())[0][-1] + 1; y = y[:loud]; k = min(len(y), 480); y[-k:] *= np.linspace(1, 0, k)
-        y *= peak * U(.88, 1) / np.abs(y).max()
+def save(name, peak, takes):
+    for i, y in enumerate(takes):
+        y = np.tanh(1.25 * y / np.abs(y).max()); y *= peak / np.abs(y).max()
         with wave.open(f"{out}/{name}-{i + 1}.wav", "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR); f.writeframes((y * 32767).astype("<i2").tobytes())
-
-chip, pebble, cobble, slab = Body(1900, 9000, 22, .006), Body(850, 8000, 30, .012), Body(330, 6000, 34, .022), Body(85, 3200, 40, .06)
-pa, pb = Body(620, 7000, 28, .014), Body(980, 8500, 28, .011)
-def settle(b, at, hard, gap):     # a stone put down doesn't land once
-    r = []
-    while hard > .04: r.append((at, b.hit(hard))); at += gap * U(.8, 1.2); hard *= U(.25, .45); gap *= .55
-    return r
-save("move", .15, lambda: chip.hit(.6), 6); save("key", .16, lambda: put((0, chip.hit(.7)), (U(.004, .009), pebble.hit(.25))), 6)
-save("select", .36, lambda: put((0, pebble.hit(.9)), *settle(cobble, U(.010, .016), .7, .03)))
-save("back", .28, lambda: put((0, cobble.hit(.6, .0012)), (.012, .25 * grit(.09, 900, 5000, lambda t: 900 * (1 - t)))))
-def hold():
-    d = 2.1; x = np.arange(int(SR * d)) / SR / d; g = grit(d, 260, 5200, lambda t: 260 + 2600 * t ** 1.5); low = grit(d, 60, 260, lambda t: 200 + 600 * t)
-    return (g / np.abs(g).max() + 1.1 * low / np.abs(low).max()) * (.10 + .9 * x ** 1.7)
-save("hold", .40, hold, 2)
-save("start", .62, lambda: put((0, 1.3 * slab.hit(1, .0035, .7)), (.003, .5 * cobble.hit(1)), (.02, .4 * grit(.55, 500, 6000, lambda t: 2600 * (1 - t) ** 3 + 20)), *settle(pebble, .16, .22, .09)), 2)
-save("done", .52, lambda: put((0, .25 * grit(.34, 300, 4200, lambda t: 1500 * t)), (.34, 1.2 * slab.hit(1, .003, .8)), *settle(cobble, .345, .6, .075)), 2, .24)
-save("error", .42, lambda: put((0, slab.hit(.7, .005)), (U(.14, .16), slab.hit(.9, .005))), 2, .08)
-save("blue", .42, lambda: pa.hit(1), 6); save("red", .42, lambda: pb.hit(1), 6); save("wall", .20, lambda: cobble.hit(.5, .0014), 4)
-save("point", .42, lambda: put((0, cobble.hit(1, .001)), (.03, .4 * grit(.3, 500, 5000, lambda t: 1500 * (1 - t) ** 2)), *settle(pebble, .09, .35, .06)), 3)
-save("win", .55, lambda: put((0, 1.1 * slab.hit(1, .003, .7)), *settle(cobble, .11, .8, .1), *settle(pebble, .2, .5, .08), (.05, .3 * grit(.6, 400, 6000, lambda t: 1800 * (1 - t) ** 2))), 2, .24)
+H = lambda i: hits[i % len(hits)]; D = lambda i: drops[i % len(drops)]; w = lambda a, b: rng.uniform(a, b)
+save("move", .17, [low(cut("wall", H(i), .06, w(2.5, 2.9)), 5200) for i in range(6)])
+save("key", .15, [low(cut("wall", H(i + 5), .05, w(3.0, 3.5)), 6000) for i in range(6)])
+save("select", .42, [put((0, .8 * cut("heavy", D(i), .26, w(2.1, 2.4))), (0, .6 * cut("wall", H(i + 2), .14, w(1.7, 1.9)))) for i in range(4)])
+save("back", .30, [low(cut("heavy", D(i + 1), .2, w(2.7, 3.0)), 2600) for i in range(4)])
+def hold(at):
+    y = cut("rocks", at, 2.15, .72); x = np.arange(len(y)) / len(y); y = tape["rocks"][int(at * SR):][:int(2.15 * SR * .72) + 9]
+    y = np.interp(np.arange(len(x)) * .72, np.arange(len(y)), y); y = .55 * low(y, 1500) + low(y, 260) * 1.6
+    return y / np.abs(y).max() * (.06 + .94 * x ** 1.8) * np.minimum(1, (1 - x) * 60)
+save("hold", .55, [hold(27.0), hold(30.5)])
+save("start", .80, [cut("heavy", drops[0], 1.7, .86)])
+save("done", .70, [cut("heavy", drops[-1] - .52, 2.0, .95, 0)])          # this one slides, then lands
+save("error", .50, [put((0, .7 * low(cut("heavy", D(1), .3, 1.5), 700)), (.17, low(cut("heavy", D(2), .4, 1.4), 700)))])
+save("blue", .46, [cut("wall", H(i), .16, w(1.25, 1.35)) for i in range(6)])
+save("red", .46, [cut("wall", H(i + 6), .14, w(1.7, 1.85)) for i in range(6)])
+save("wall", .26, [low(cut("heavy", D(i), .14, w(3.2, 3.6)), 2400) for i in range(4)])
+save("point", .60, [cut("heavy", D(i + 1), .7, w(1.35, 1.5)) for i in range(3)])
+save("win", .80, [put((0, cut("heavy", drops[0], 1.6, 1.0)), (.24, .7 * cut("heavy", D(1), 1.1, 1.3)), (.42, .5 * cut("heavy", D(3), .9, 1.7)))])

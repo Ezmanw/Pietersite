@@ -32,7 +32,6 @@ ply=$D/pietersite/usr/share/plymouth/themes/pietersite
 rsvg-convert -w 800 "$repo/art/logo.svg" -o "$ply/rock.png"
 ui=$D/pietersite-installer/usr/lib/pietersite-installer/ui
 rsvg-convert -w 440 "$repo/art/logo.svg" -o "$ui/ball.png"
-python3 "$repo/art/sounds.py" "$(dirname "$ui")/sounds"
 cp "$ART/ui/albedo.png" "$ART/ui/fibre.png" "$ui/"
 # The shader compiler is only needed here, so it runs from a scratch copy.
 mkdir -p "$ART/qsb"
