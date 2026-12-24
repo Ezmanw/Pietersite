@@ -15,9 +15,9 @@ Item {
         ["a","s","d","f","g","h","j","k","l","-"],["z","x","c","v","b","n","m",".","_","@"]]
     readonly property var symbols: [["1","2","3","4","5","6","7","8","9","0"],["!","\"","#","$","%","&","'","(",")","*"],
         ["+",",","-",".","/",":",";","<","=",">"],["?","@","[","\\","]","^","_","{","|","}"]]
-    readonly property var bottom: secret ? ["Shift", sym ? "abc" : "#+=", "Space", "Delete", show ? "Hide" : "Show", "Next"]
+    readonly property var lastRow: secret ? ["Shift", sym ? "abc" : "#+=", "Space", "Delete", show ? "Hide" : "Show", "Next"]
                                          : ["Shift", sym ? "abc" : "#+=", "Space", "Delete", "Next"]
-    readonly property var keys: (sym ? symbols : letters).concat([bottom])
+    readonly property var keys: (sym ? symbols : letters).concat([lastRow])
     readonly property real kw: (slab.textW - 9 * 8) / 10
     function press(k) {
         if (k === "Shift") shift = !shift

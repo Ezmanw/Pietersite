@@ -79,7 +79,7 @@ Item {
             }
             Row {
                 x: slab.margin; anchors.bottom: parent.bottom; anchors.bottomMargin: 48; spacing: 44
-                Hint { letter: "A"; label: win.page === "confirm" ? "Hold to erase and install" : "Select" }
+                Hint { letter: "A"; label: win.page === "confirm" ? "Hold" : "Select" }
                 Hint { letter: "B"; label: "Back"; visible: win.trail.length > 0 && win.page !== "joining"; onHit: win.back() }
             }
         }

@@ -17,7 +17,9 @@ from scipy.spatial import cKDTree
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out"); ap.add_argument("--w", type=int, default=2560)
-ap.add_argument("--h", type=int, default=1600); ap.add_argument("--seed", type=int, default=9)
+ap.add_argument("--h", type=int, default=1600)
+ap.add_argument("--seed", type=int, default=9)
+ap.add_argument("--seam", type=float, default=.52, help="where blue turns to red, 0 to 1 across")
 a = ap.parse_args()
 PAD = 90                     # strands go wrong near the border, so grow extra and trim
 W, H = a.w + 2 * PAD, a.h + 2 * PAD
@@ -62,7 +64,7 @@ strand = acc / acc.std()
 strand = np.clip(0.5 + 0.2 * strand, 0, 1)
 
 # colour: blue where the iron never rusted, red where it did
-seam = (xx / W - 0.52) * 1.5 + (yy / H - 0.5) * -0.55
+seam = (xx / W - a.seam) * 1.5 + (yy / H - 0.5) * -0.55
 lean = seam + 0.35 * noise(520, 3) + rng.normal(0, .42, n)[cell]
 band = nd.gaussian_filter(strand, 3) - 0.5
 red = 1 / (1 + np.exp(-(lean + 0.9 * band) * 7))

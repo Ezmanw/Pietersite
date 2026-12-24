@@ -10,7 +10,7 @@ KEYRING=${KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
 mapfile -t pkgs < <(grep -Ev '^(#|$)' "$here/packages.txt" | grep -Ev '^steam-installer$')
 include=$(IFS=,; echo "${pkgs[*]}")
 
-rm -rf "$WORK/rootfs"
+mkdir -p "$WORK"; rm -rf "$WORK/rootfs"
 mmdebstrap --variant=minbase --architectures=amd64,i386 \
   --components="main contrib non-free non-free-firmware" \
   --keyring="$KEYRING" \

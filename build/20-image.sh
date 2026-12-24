@@ -12,7 +12,7 @@ trap unmount EXIT; unmount
 
 echo "== artwork"
 if [ ! -f "$ART/wall/slab-day.png" ]; then
-  python3 "$repo/art/stone.py" "$ART/ui" --w 1920 --h 1200 & python3 "$repo/art/stone.py" "$ART/wall" --w 2560 --h 1600 & wait
+  python3 "$repo/art/stone.py" "$ART/ui" --w 1920 --h 1200 --seam .8 & python3 "$repo/art/stone.py" "$ART/wall" --w 2560 --h 1600 & wait
 fi
 
 echo "== base"
@@ -29,7 +29,7 @@ for p in pietersite pietersite-legion-dkms pietersite-installer; do cp -a "$repo
 walls=$D/pietersite/usr/share/wallpapers/Pietersite/contents; mkdir -p "$walls/images"
 cp "$ART/wall/slab-day.png" "$walls/images/2560x1600.png"
 ply=$D/pietersite/usr/share/plymouth/themes/pietersite
-rsvg-convert -w 800 "$repo/art/boot/${SPLASH:-1-cut}.svg" -o "$ply/rock.png"
+rsvg-convert -w 800 "$repo/art/logo.svg" -o "$ply/rock.png"
 ui=$D/pietersite-installer/usr/lib/pietersite-installer/ui
 cp "$ART/ui/albedo.png" "$ART/ui/fibre.png" "$ui/"
 # The shader compiler is only needed here, so it runs from a scratch copy.
@@ -71,6 +71,8 @@ in_r update-initramfs -u -k all
 # a private signing key, and this image is public.
 rm -f "$R"/var/lib/dkms/mok.* "$R"/etc/ssh/ssh_host_* "$R/var/lib/systemd/random-seed" "$R/var/lib/dbus/machine-id"
 : >"$R/etc/machine-id"
+# Caches are fresh, so don't rebuild them on the first boot.
+touch "$R/usr"; touch -r "$R/usr" "$R/etc/.updated" "$R/var/.updated"
 in_r apt-get clean; rm -rf "$R"/var/lib/apt/lists/* "$R"/var/log/*.log "$R"/var/log/apt/* "$R/usr/sbin/policy-rc.d" "$R"/tmp/*
 rm -f "$R/etc/resolv.conf"; ln -s ../run/systemd/resolve/stub-resolv.conf "$R/etc/resolv.conf"
 in_r dpkg-query -W -f '${Package} ${Version} ${Architecture}\n' >"$WORK/pietersite.packages"

@@ -23,7 +23,7 @@ Item {
         property real want: Math.max(0, Math.min(list.at * rowH - height / 2 + rowH / 2, contentHeight - height))
         onWantChanged: contentY = want
         Behavior on contentY { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Bar { visible: rows.length > 0; y: list.at * rowH; height: rowH; width: slab.edgeAt(list.mapToItem(slab, 0, y - fl.contentY).y)
+        Bar { visible: rows.length > 0; y: list.at * rowH; height: rowH; width: slab.edgeAt(body.y + list.y + y - fl.contentY)
               Behavior on y { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } } }
         Repeater {
             model: list.rows
