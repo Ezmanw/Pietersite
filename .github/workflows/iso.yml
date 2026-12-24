@@ -55,9 +55,33 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  try-it:
+    # Install it in a VM and take screenshots of every step.
+    needs: iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pietersite-iso, path: iso }
+      - name: Set up the VM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf python3-pil
+          sudo chmod 666 /dev/kvm
+          sudo mkdir -p /mnt/vm && sudo chmod 777 /mnt/vm
+      - name: Install and start Pietersite
+        run: TMPDIR=/mnt/vm tests/e2e.sh iso/*.iso shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: iso
+    needs: [iso, try-it]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
