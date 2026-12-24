@@ -29,7 +29,7 @@ for p in pietersite pietersite-legion-dkms pietersite-installer; do cp -a "$repo
 walls=$D/pietersite/usr/share/wallpapers/Pietersite/contents; mkdir -p "$walls/images"
 cp "$ART/wall/slab-day.png" "$walls/images/2560x1600.png"
 ply=$D/pietersite/usr/share/plymouth/themes/pietersite
-rsvg-convert -w 800 "$repo/art/boot.svg" -o "$ply/rock.png"
+rsvg-convert -w 800 "$repo/art/boot/${SPLASH:-1-cut}.svg" -o "$ply/rock.png"
 ui=$D/pietersite-installer/usr/lib/pietersite-installer/ui
 cp "$ART/ui/albedo.png" "$ART/ui/fibre.png" "$ui/"
 # The shader compiler is only needed here, so it runs from a scratch copy.
