@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The installer's window. Everything that touches a disk is in pietersite-install."""
-import array, fcntl, json, os, subprocess, sys, threading, time, wave
+import array, fcntl, json, os, random, subprocess, sys, threading, time, wave
 from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot, Property, QUrl, Qt, QEvent, QCoreApplication
 from PySide6.QtGui import QGuiApplication, QKeyEvent
@@ -99,11 +99,13 @@ class Sound(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True); self.bank = {}; self.live = []; self.lock = threading.Lock()
         for f in (HERE / "sounds").glob("*.wav"):
-            with wave.open(str(f)) as w: a = array.array("h"); a.frombytes(w.readframes(w.getnframes())); self.bank[f.stem] = a
+            with wave.open(str(f)) as w: a = array.array("h"); a.frombytes(w.readframes(w.getnframes())); self.bank.setdefault(f.stem.rsplit("-", 1)[0], []).append(a)
         self.start()
     def play(self, name):
         with self.lock:
-            if name in self.bank: self.live = self.live[-7:] + [[name, 0, 1.0]]
+            if name not in self.bank: return
+            takes = self.bank[name]; i = random.randrange(max(1, len(takes) - 1))   # never the same take twice running
+            takes.append(takes.pop(i)); self.live = self.live[-7:] + [[name, 0, 1.0, takes[-1]]]
     def hush(self, name):
         with self.lock:
             for v in self.live:
@@ -120,7 +122,7 @@ class Sound(threading.Thread):
             silence = bytes(self.STEP * 2); gains = {}
             while True:
                 with self.lock:
-                    voices = [(v, self.bank[v[0]][v[1]:v[1] + self.STEP]) for v in self.live]
+                    voices = [(v, v[3][v[1]:v[1] + self.STEP]) for v in self.live]
                     for v in self.live: v[1] += self.STEP
                 if not voices: p.stdin.write(silence); continue
                 buf = [0.0] * self.STEP
@@ -128,7 +130,7 @@ class Sound(threading.Thread):
                     g = gains[id(v)] = gains.get(id(v), 1.0) * v[2]
                     for i, s in enumerate(chunk): buf[i] += s * g
                 p.stdin.write(array.array("h", [max(-32767, min(32767, int(x))) for x in buf]).tobytes())
-                with self.lock: self.live = [v for v in self.live if v[1] < len(self.bank[v[0]]) and gains.get(id(v), 1) > .001]
+                with self.lock: self.live = [v for v in self.live if v[1] < len(v[3]) and gains.get(id(v), 1) > .001]
                 gains = {id(v): gains.get(id(v), 1.0) for v in self.live}
         except (OSError, subprocess.SubprocessError): pass
 

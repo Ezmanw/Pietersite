@@ -126,7 +126,11 @@ def install(cfg):
             to = T / "etc/NetworkManager/system-connections" / f.name; shutil.copy(f, to); to.chmod(0o600)
 
     say(.85, "Removing the installer")
+    # Purging rebuilds the initramfs; hold that off, we do it once ourselves just below.
+    conf = T / "etc/initramfs-tools/update-initramfs.conf"; was = conf.read_text()
+    conf.write_text(re.sub(r"(?m)^update_initramfs=.*", "update_initramfs=no", was))
     chroot("apt-get", "purge", "-y", "--no-install-recommends", "pietersite-installer", "live-boot", "live-boot-initramfs-tools")
+    conf.write_text(was)
     say(.89, "Preparing the kernel")
     chroot("update-initramfs", "-u", "-k", "all")
     say(.94, "Making it start by itself")
