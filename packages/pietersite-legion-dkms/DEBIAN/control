@@ -1,0 +1,10 @@
+Package: pietersite-legion-dkms
+Version: 7.3-1
+Architecture: all
+Maintainer: Pietersite developers <noreply@pietersite.invalid>
+Section: kernel
+Priority: optional
+Depends: dkms, linux-headers-amd64
+Description: Lenovo Legion Go and Go S controller and power drivers
+ In-tree Linux drivers (GPL-2.0-or-later) that Debian's kernel config leaves
+ out: hid-lenovo-go, hid-lenovo-go-s, lenovo-wmi-other, lenovo-wmi-capdata.

@@ -1,0 +1,74 @@
+name: Build ISO
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: iso-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Debian's own container, so it has the right archive keys and tool versions.
+    # Building an OS image needs mount and chroot, hence privileged.
+    container:
+      image: debian:forky
+      options: --privileged
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git mmdebstrap \
+            debian-archive-keyring xorriso squashfs-tools mtools dosfstools librsvg2-bin \
+            python3-numpy python3-scipy python3-pil shellcheck
+      - uses: actions/checkout@v4
+      - name: Check scripts
+        run: |
+          shellcheck -e SC2016 -s bash build/*.sh packages/pietersite/usr/libexec/pietersite/*
+          python3 -m py_compile packages/pietersite/usr/bin/pietersite packages/pietersite-installer/usr/bin/pietersite-install packages/pietersite-installer/usr/lib/pietersite-installer/app
+          find packages -name __pycache__ -exec rm -rf {} +
+      - name: Base system
+        run: WORK="$RUNNER_TEMP/work" KEYRING=/usr/share/keyrings/debian-archive-keyring.pgp build/10-base.sh
+      - name: ISO
+        run: |
+          mkdir -p out
+          name="pietersite-$(date +%Y%m%d)-$(echo "$GITHUB_SHA" | cut -c1-7)"
+          WORK="$RUNNER_TEMP/work" OUT="$PWD/out/$name.iso" build/20-image.sh
+          cp "$RUNNER_TEMP/work/pietersite.packages" "out/$name.packages.txt"
+          cd out && sha256sum ./*.iso | tee "$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pietersite-iso
+          path: out/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: iso
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: pietersite-iso, path: out }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          # GitHub won't take release files over 2 GB, so split if we have to.
+          for f in *.iso; do
+            if [ "$(stat -c %s "$f")" -ge 2147483648 ]; then split -b 1900M -d "$f" "$f.part"; rm "$f"; fi
+          done
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --title "Pietersite ${GITHUB_REF_NAME#v}" --generate-notes

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Logged in by SDDM, which logs straight back in when we exit. So "switch
+# session" is just: write down where to go, then quit.
+state="${XDG_CONFIG_HOME:-$HOME/.config}/pietersite"
+mkdir -p "$state"
+mode=$(cat "$state/mode" 2>/dev/null || echo desktop)
+if [ -f "$state/next" ]; then mode=$(cat "$state/next"); rm -f "$state/next"; fi
+
+if [ "$mode" = game ]; then
+  start=$SECONDS
+  /usr/libexec/pietersite/game-session >"$state/game-session.log" 2>&1
+  # Twice in a row under 20 seconds means Game Mode is broken on this machine.
+  # Go to the desktop instead of looping on a black screen.
+  if [ $((SECONDS - start)) -lt 20 ] && [ ! -f "$state/next" ]; then
+    if [ -f "$state/failed-once" ]; then
+      rm -f "$state/failed-once" "$state/mode"; touch "$state/game-mode-failed"
+    else touch "$state/failed-once"; fi
+  else rm -f "$state/failed-once"; fi
+  exit 0
+fi
+exec /usr/bin/startplasma-wayland

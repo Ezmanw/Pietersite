@@ -1,0 +1,6 @@
+[Unit]
+Description=Pietersite USB stick
+Requires=multi-user.target
+After=multi-user.target
+Wants=pietersite-installer.service
+AllowIsolate=yes

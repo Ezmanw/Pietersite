@@ -1,0 +1,4 @@
+work/
+*.iso
+*.deb
+__pycache__/

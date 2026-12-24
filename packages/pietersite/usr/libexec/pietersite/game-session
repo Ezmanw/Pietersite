@@ -1,0 +1,20 @@
+#!/bin/bash
+# gamescope with Steam's gamepad interface on top.
+export PATH="/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"
+export XDG_CURRENT_DESKTOP=gamescope XDG_SESSION_DESKTOP=gamescope
+export STEAM_USE_MANGOAPP=1 STEAM_MANGOAPP_PRESETS_SUPPORTED=1 STEAM_DISABLE_MANGOAPP_ATOM_WORKAROUND=1
+export STEAM_USE_DYNAMIC_VRS=1 STEAM_GAMESCOPE_HDR_SUPPORTED=1 STEAM_GAMESCOPE_VRR_SUPPORTED=1
+export STEAM_GAMESCOPE_TEARING_SUPPORTED=1 STEAM_MULTIPLE_XWAYLANDS=1
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0 vk_xwayland_wait_ready=false
+MANGOHUD_CONFIGFILE=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/mangohud.XXXXXX")
+export MANGOHUD_CONFIGFILE
+echo no_display >"$MANGOHUD_CONFIGFILE"
+trap 'rm -f "$MANGOHUD_CONFIGFILE"' EXIT
+systemctl --user import-environment XDG_CURRENT_DESKTOP
+
+extra=()
+[ -r /etc/pietersite/gamescope.args ] && mapfile -t extra < <(grep -Ev '^(#|$)' /etc/pietersite/gamescope.args)
+/usr/games/gamescope --steam --mangoapp --xwayland-count 2 --prefer-output '*,eDP-1' \
+  --default-touch-mode 4 --hide-cursor-delay 3000 --cursor-scale-height 720 \
+  --fade-out-duration 200 "${extra[@]}" \
+  -- /usr/games/steam -gamepadui -steamos3 -steampal -steamdeck

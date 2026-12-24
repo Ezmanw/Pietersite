@@ -1,0 +1,2 @@
+// Save the system before every install, upgrade or removal.
+DPkg::Pre-Invoke { "[ ! -d /run/systemd/system ] || [ -d /run/live ] || /usr/bin/pietersite snapshot --auto Before apt || true"; };

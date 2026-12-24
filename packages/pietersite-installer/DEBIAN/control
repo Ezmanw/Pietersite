@@ -1,0 +1,9 @@
+Package: pietersite-installer
+Version: 0.1.0
+Architecture: all
+Maintainer: Pietersite developers <noreply@pietersite.invalid>
+Section: admin
+Priority: optional
+Depends: python3, python3-evdev, python3-pyside6.qtquick, qml6-module-qtquick, qml6-module-qtquick-window, qt6-wayland, cage, seatd, gdisk, btrfs-progs, dosfstools, squashfs-tools, network-manager, fonts-overpass
+Description: Pietersite installer
+ Runs from the USB stick, and removes itself from the installed system.

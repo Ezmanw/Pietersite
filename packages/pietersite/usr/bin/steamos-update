@@ -1,0 +1,4 @@
+#!/bin/sh
+# Steam asks this for system updates. 7 means "nothing to do".
+# Updates go through apt or Discover for now.
+exit 7

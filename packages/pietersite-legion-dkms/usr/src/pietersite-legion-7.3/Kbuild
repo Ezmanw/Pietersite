@@ -1,0 +1,4 @@
+# Unmodified drivers from Linux 7.3 that Debian's kernel leaves switched off.
+obj-m += lenovo-wmi-capdata.o lenovo-wmi-other.o hid-lenovo-go-s.o hid-lenovo-go.o
+lenovo-wmi-capdata-y := wmi-capdata.o
+lenovo-wmi-other-y := wmi-other.o

@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""pietersite - switch modes, undo updates, set power."""
+import fcntl, glob, json, os, re, subprocess, sys, time
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "pietersite"
+TOP = Path("/run/pietersite/top")
+KEEP = 8
+HELP = """\
+  pietersite game               go to Game Mode, and start there from now on
+  pietersite desktop            go to the desktop until the next restart
+  pietersite snapshot [note]    save the system as it is now
+  pietersite snapshots          list saved systems
+  pietersite rollback <number>  put a saved system back (your files stay)
+  pietersite power [watts]      show or set the power limit (Legion handhelds)
+"""
+
+def run(*c, **k): return subprocess.run(c, check=True, text=True, **k)
+def out(*c): return run(*c, stdout=subprocess.PIPE).stdout.strip()
+def die(m): sys.exit(f"pietersite: {m}")
+def need_root():
+    if os.geteuid(): os.execvp("sudo", ["sudo", os.path.realpath(__file__), *sys.argv[1:]])
+
+# ---- modes
+def switch(mode):
+    STATE.mkdir(parents=True, exist_ok=True)
+    if mode == "game":
+        (STATE / "mode").write_text("game\n")
+        for f in ("game-mode-failed", "failed-once"): (STATE / f).unlink(missing_ok=True)
+    (STATE / "next").write_text(mode + "\n")
+    if os.environ.get("XDG_CURRENT_DESKTOP") == "gamescope":
+        subprocess.run(["/usr/games/steam", "-shutdown"])
+    else:
+        subprocess.run(["busctl", "--user", "call", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logout"])
+
+# ---- snapshots
+class Pool:
+    """The top of the btrfs disk, where @, @home and @snapshots live."""
+    def __enter__(self):
+        src = out("findmnt", "-no", "SOURCE,FSTYPE", "/").split()
+        if src[-1] != "btrfs": die("snapshots need a btrfs system disk")
+        self.dev = src[0].split("[")[0]; self.uuid = out("findmnt", "-no", "UUID", "/")
+        TOP.mkdir(parents=True, exist_ok=True)
+        self.lock = open("/run/pietersite/lock", "w"); fcntl.flock(self.lock, fcntl.LOCK_EX)
+        run("mount", "-o", "subvolid=5", self.dev, str(TOP)); self.dir = TOP / "@snapshots"
+        return self
+    def __exit__(self, *a): run("umount", str(TOP)); self.lock.close()
+    def all(self):
+        r = []
+        for d in self.dir.iterdir():
+            if d.name.isdigit():
+                try: meta = json.loads((self.dir / f"{d.name}.json").read_text())
+                except (OSError, ValueError): meta = {"when": 0, "note": "?", "auto": False}
+                r.append((int(d.name), meta))
+        return sorted(r)
+    def make(self, note, auto=False):
+        have = self.all()
+        if auto and have and any(m["auto"] and time.time() - m["when"] < 600 for _, m in have): return None
+        n = max([i for i, _ in have], default=0) + 1
+        run("btrfs", "-q", "subvolume", "snapshot", "/", str(self.dir / str(n)))
+        (self.dir / f"{n}.json").write_text(json.dumps({"when": int(time.time()), "note": note, "auto": auto}))
+        autos = [i for i, m in self.all() if m["auto"]]
+        for old in autos[:-KEEP]:
+            subprocess.run(["btrfs", "-q", "subvolume", "delete", str(self.dir / str(old))])
+            (self.dir / f"{old}.json").unlink(missing_ok=True)
+        self.menu(); return n
+    def menu(self):
+        """Let GRUB start any snapshot, in case the system itself won't."""
+        body = ""
+        for n, m in reversed(self.all()):
+            boot = self.dir / str(n) / "boot"
+            ks = sorted(boot.glob("vmlinuz-*"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])
+            if not ks: continue
+            ver = ks[-1].name[8:]; p = f"/@snapshots/{n}/boot"
+            title = time.strftime("%d %b %Y %H:%M", time.localtime(m["when"])) + "  " + re.sub(r"[^\w .,:-]", "", m["note"])
+            body += (f'menuentry "{title}" {{\n  search --no-floppy --fs-uuid --set=root {self.uuid}\n'
+                     f"  linux {p}/vmlinuz-{ver} root=UUID={self.uuid} rootflags=subvol=@snapshots/{n} rw quiet\n"
+                     f"  initrd {p}/initrd.img-{ver}\n}}\n")
+        g = TOP / "@/boot/grub"
+        if g.is_dir(): (g / "snapshots.cfg.new").write_text(body); (g / "snapshots.cfg.new").replace(g / "snapshots.cfg")
+
+def cmd_snapshot(args):
+    need_root(); auto = "--auto" in args; note = " ".join(a for a in args if a != "--auto") or "Saved by hand"
+    with Pool() as p: n = p.make(note, auto)
+    if n and not auto: print(f"Saved as number {n}.")
+def cmd_snapshots():
+    need_root()
+    with Pool() as p: rows = p.all()
+    if not rows: print("Nothing saved yet.")
+    for n, m in rows: print(f"{n:4}  {time.strftime('%d %b %Y %H:%M', time.localtime(m['when']))}  {m['note']}")
+def cmd_rollback(args):
+    if len(args) != 1 or not args[0].isdigit(): die("which one? See: pietersite snapshots")
+    need_root(); n = args[0]
+    with Pool() as p:
+        src = p.dir / n
+        if not src.is_dir(): die(f"there is no snapshot {n}")
+        # Copy first, then swap names, so there is always a complete @ to boot.
+        new, cur, old = TOP / "@new", TOP / "@", TOP / f"@before-rollback-{int(time.time())}"
+        if new.exists(): run("btrfs", "-q", "subvolume", "delete", str(new))
+        run("btrfs", "-q", "subvolume", "snapshot", str(src), str(new))
+        cur.rename(old); new.rename(cur); p.menu()
+    print(f"Done. Restart to use snapshot {n}. The system you had is kept as {old.name}.")
+
+# ---- power
+def cmd_power(args):
+    base = Path("/sys/class/firmware-attributes")
+    found = [Path(d) for d in glob.glob(str(base / "lenovo-wmi-other*/attributes"))]
+    if not found: die("no power controls found (Legion handhelds only; they also need Secure Boot off)")
+    attrs = [found[0] / a for a in ("ppt_pl1_spl", "ppt_pl2_sppt", "ppt_pl3_fppt") if (found[0] / a).is_dir()]
+    rd = lambda a, f: int((a / f).read_text())
+    if not args:
+        for a in attrs: print(f"{a.name:14} {rd(a,'current_value')} W   ({rd(a,'min_value')} to {rd(a,'max_value')})")
+        return
+    if not args[0].isdigit(): die("give a number of watts, like: pietersite power 15")
+    need_root()
+    for pp in glob.glob("/sys/class/platform-profile/*"):
+        if "custom" in Path(pp, "choices").read_text().split(): Path(pp, "profile").write_text("custom")
+    for a in attrs:
+        w = min(max(int(args[0]), rd(a, "min_value")), rd(a, "max_value"))
+        (a / "current_value").write_text(str(w)); print(f"{a.name:14} {w} W")
+
+def main():
+    a = sys.argv[1:]
+    match a[:1]:
+        case ["game"] | ["desktop"]: switch(a[0])
+        case ["snapshot"]: cmd_snapshot(a[1:])
+        case ["snapshots"]: cmd_snapshots()
+        case ["rollback"]: cmd_rollback(a[1:])
+        case ["power"]: cmd_power(a[1:])
+        case _: print(HELP, end="")
+if __name__ == "__main__": main()

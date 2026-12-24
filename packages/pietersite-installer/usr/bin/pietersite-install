@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Install Pietersite onto a disk.
+
+  pietersite-install --list                     disks you can install to (JSON)
+  echo '{"disk": "/dev/nvme0n1", "name": "Sam", "password": "...",
+         "timezone": "Europe/Paris"}' | pietersite-install --yes
+
+The settings come in on stdin so the password never shows up in `ps`.
+Progress goes to stdout, one JSON object per line. The full log is
+/var/log/pietersite-install.log.
+"""
+import json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+IMAGE = Path("/run/live/medium/live/filesystem.squashfs")
+T = Path("/mnt/pietersite"); LOG = Path("/var/log/pietersite-install.log")
+OPTS = "noatime,compress=zstd:1"
+MIN = 24 * 10**9
+
+class Failed(Exception): pass
+
+def say(p, text): print(json.dumps({"p": round(p, 4), "say": text}), flush=True)
+def log(s):
+    with LOG.open("a") as f: f.write(s.rstrip() + "\n")
+def run(*c, stdin=None):
+    log("+ " + " ".join(map(str, c)))
+    r = subprocess.run([str(x) for x in c], input=stdin, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.stdout: log(r.stdout)
+    if r.returncode: raise Failed(f"{c[0]} failed: {(r.stdout.strip().splitlines() or ['no message'])[-1]}")
+    return r.stdout.strip()
+def chroot(*c, stdin=None):
+    return run("chroot", T, "env", "DEBIAN_FRONTEND=noninteractive", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", *c, stdin=stdin)
+
+def disks():
+    j = json.loads(subprocess.run(["lsblk", "-Jbo", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,RM,RO,FSTYPE,LABEL,MOUNTPOINTS"],
+                                  capture_output=True, text=True, check=True).stdout)
+    found = []
+    def walk(d):
+        yield d
+        for c in d.get("children", []): yield from walk(c)
+    for d in j["blockdevices"]:
+        if d["type"] != "disk" or d["ro"] or re.match(r"(loop|zram|ram|sr|fd)", d["name"]): continue
+        if re.search(r"boot\d$", d["name"]): continue
+        parts = list(walk(d))
+        # Skip anything in use, above all the stick we are running from.
+        if any(m for p in parts for m in (p["mountpoints"] or [])): continue
+        fs = {p["fstype"] for p in parts}
+        found.append({"path": d["path"], "size": d["size"], "model": (d["model"] or "").strip(),
+                      "kind": "sd" if d["name"].startswith("mmcblk") else "usb" if d["tran"] == "usb" else "internal",
+                      "windows": bool(fs & {"ntfs", "BitLocker"}), "used": len(parts) > 1,
+                      "fits": d["size"] >= MIN})
+    return sorted(found, key=lambda d: (d["kind"] != "internal", d["path"]))
+
+def username(name):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "", s).lstrip("0123456789")[:24]
+    return s or "player"
+
+def part(disk, n): return f"{disk}p{n}" if disk[-1].isdigit() else f"{disk}{n}"
+
+def unpack():
+    log("+ unsquashfs")
+    p = subprocess.Popen(["unsquashfs", "-f", "-percentage", "-d", str(T), str(IMAGE)], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    last = -1; tail = []
+    for line in p.stdout:
+        line = line.strip()
+        if line.isdigit():
+            if int(line) != last: last = int(line); say(.06 + .74 * last / 100, "Copying the system")
+        elif line: log(line); tail.append(line)
+    if p.wait(): raise Failed("Copying stopped: " + (tail[-1] if tail else "the USB stick may be damaged"))
+
+def cleanup():
+    subprocess.run(["umount", "-R", str(T)], capture_output=True)
+
+def install(cfg):
+    disk = cfg["disk"]; name = cfg["name"].strip().replace(":", "").replace(",", ""); user = username(name)
+    # Look again now, not when the list was drawn: disks can come and go.
+    if disk not in [d["path"] for d in disks() if d["fits"]]: raise Failed(f"{disk} can't be used")
+    if not cfg["password"]: raise Failed("A password is needed")
+    if "\n" in cfg["password"]: raise Failed("The password can't contain a line break")
+    zone = cfg.get("timezone", "Etc/UTC")
+    if ".." in zone or not Path("/usr/share/zoneinfo", zone).is_file(): raise Failed(f"Unknown time zone {zone}")
+    if not Path("/sys/firmware/efi").is_dir(): raise Failed("Start the USB stick in UEFI mode")
+
+    say(.01, "Preparing the drive")
+    cleanup(); T.mkdir(parents=True, exist_ok=True)
+    run("wipefs", "-af", disk); run("sgdisk", "--zap-all", disk)
+    run("sgdisk", "-n1:0:+1G", "-t1:ef00", "-c1:pietersite-boot", "-n2:0:0", "-t2:8300", "-c2:pietersite", disk)
+    subprocess.run(["partprobe", disk]); run("udevadm", "settle")
+    esp, root = part(disk, 1), part(disk, 2)
+    for _ in range(50):
+        if Path(esp).exists() and Path(root).exists(): break
+        time.sleep(.1)
+    run("mkfs.vfat", "-F32", "-n", "PIETERBOOT", esp); run("mkfs.btrfs", "-qf", "-L", "pietersite", root)
+    run("mount", root, T)
+    for sv in ("@", "@home", "@snapshots"): run("btrfs", "subvolume", "create", T / sv)
+    run("umount", T)
+    run("mount", "-o", f"{OPTS},subvol=@", root, T)
+    (T / "home").mkdir(); (T / "boot/efi").mkdir(parents=True)
+    run("mount", "-o", f"{OPTS},subvol=@home", root, T / "home"); run("mount", esp, T / "boot/efi")
+
+    unpack()
+
+    say(.81, "Setting up your account")
+    uuid = lambda d: run("blkid", "-s", "UUID", "-o", "value", d)
+    # No subvol= for /, so that a snapshot started from the boot menu can use this file too.
+    (T / "etc/fstab").write_text(
+        f"UUID={uuid(root)} / btrfs {OPTS} 0 0\n"
+        f"UUID={uuid(root)} /home btrfs {OPTS},subvol=@home 0 0\n"
+        f"UUID={uuid(esp)} /boot/efi vfat umask=0077 0 1\n")
+    (T / "etc/hostname").write_text("pietersite\n")
+    (T / "etc/hosts").write_text("127.0.0.1 localhost\n127.0.1.1 pietersite\n::1 localhost ip6-localhost ip6-loopback\n")
+    lt = T / "etc/localtime"; lt.unlink(missing_ok=True); lt.symlink_to(f"/usr/share/zoneinfo/{zone}")
+    (T / "etc/timezone").write_text(zone + "\n")
+    for fs in ("dev", "proc", "sys", "run"): run("mount", "--rbind", "--make-rslave", f"/{fs}", T / fs)
+    chroot("useradd", "-m", "-s", "/bin/bash", "-c", name, "-G", "sudo,video,audio,input,render,netdev,bluetooth,plugdev", user)
+    chroot("chpasswd", stdin=f"{user}:{cfg['password']}\n")
+    conf = T / "etc/sddm.conf.d"; conf.mkdir(exist_ok=True)
+    (conf / "pietersite.conf").write_text(f"[Autologin]\nUser={user}\nSession=pietersite\nRelogin=true\n")
+    # Bring along the Wi-Fi network joined during setup.
+    nm = Path("/etc/NetworkManager/system-connections")
+    for f in list(nm.glob("*.nmconnection")) + list(Path("/run/NetworkManager/system-connections").glob("*.nmconnection")):
+        if "type=wifi" in f.read_text():
+            to = T / "etc/NetworkManager/system-connections" / f.name; shutil.copy(f, to); to.chmod(0o600)
+
+    say(.85, "Removing the installer")
+    chroot("apt-get", "purge", "-y", "--no-install-recommends", "pietersite-installer", "live-boot", "live-boot-initramfs-tools")
+    say(.89, "Preparing the kernel")
+    chroot("update-initramfs", "-u", "-k", "all")
+    say(.94, "Making it start by itself")
+    chroot("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian",
+           "--uefi-secure-boot", "--force-extra-removable", "--recheck")
+    chroot("update-grub")
+    say(.97, "Saving a clean copy to go back to")
+    run("sync")
+    top = Path("/run/pietersite-top"); top.mkdir(exist_ok=True); run("mount", "-o", "subvolid=5", root, top)
+    run("btrfs", "subvolume", "snapshot", top / "@", top / "@snapshots/1")
+    (top / "@snapshots/1.json").write_text(json.dumps({"when": int(time.time()), "note": "Fresh install", "auto": False}))
+    run("umount", top)
+    shutil.copy(LOG, T / "var/log/pietersite-install.log")
+    run("sync"); cleanup()
+    say(1, "Done")
+
+def main():
+    if "--list" in sys.argv: print(json.dumps(disks())); return
+    if "--yes" not in sys.argv: sys.exit(__doc__)
+    if os.geteuid(): sys.exit("Run this as root.")
+    try: install(json.load(sys.stdin))
+    except (Failed, OSError, KeyError, ValueError) as e:
+        log(f"FAILED: {e!r}"); print(json.dumps({"error": str(e)}), flush=True); cleanup(); sys.exit(1)
+if __name__ == "__main__": main()

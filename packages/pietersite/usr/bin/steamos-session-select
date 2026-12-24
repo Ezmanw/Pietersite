@@ -1,0 +1,6 @@
+#!/bin/sh
+# Steam runs this for "Switch to Desktop".
+case "${1:-}" in
+  gamescope|gamepadui) exec pietersite game ;;
+  *) exec pietersite desktop ;;
+esac

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<!-- one crystal, leaning, healed down the middle: rust side and blue side -->
+<g transform="rotate(14 128 128)">
+<path fill="#5a0e18" d="M128 10 82 62 74 178 104 226 122 158Z"/>
+<path fill="#c8202f" d="M128 10 122 158 100 118 82 62Z"/>
+<path fill="#8f1522" d="M82 62 100 118 74 178Z"/>
+<path fill="#e8513f" d="M100 118 122 158 104 226 74 178Z"/>
+<path fill="#0d2450" d="M128 10 176 74 184 170 146 246 122 158Z"/>
+<path fill="#2c6fd6" d="M128 10 176 74 154 136 122 158Z"/>
+<path fill="#1a4694" d="M176 74 184 170 154 136Z"/>
+<path fill="#7db4ee" d="M154 136 184 170 146 246Z"/>
+<path fill="#123272" d="M122 158 154 136 146 246Z"/>
+<path fill="#5a0e18" d="M104 226 122 158 146 246Z"/>
+</g></svg>

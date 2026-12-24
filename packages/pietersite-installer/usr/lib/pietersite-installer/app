@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""The installer's window. Everything that touches a disk is in pietersite-install."""
+import json, os, subprocess, sys, threading, time
+from pathlib import Path
+from PySide6.QtCore import QObject, Signal, Slot, Property, QUrl, Qt, QEvent, QCoreApplication
+from PySide6.QtGui import QGuiApplication, QKeyEvent
+from PySide6.QtQuick import QQuickView
+
+HERE = Path(__file__).resolve().parent
+DEMO = "--demo" in sys.argv
+
+class Bridge(QObject):
+    disksReady = Signal(str); wifiReady = Signal(str); wifiJoined = Signal(bool, str)
+    progress = Signal(float, str); failed = Signal(str); finished = Signal()
+
+    def bg(self, f, *a): threading.Thread(target=f, args=a, daemon=True).start()
+
+    @Slot()
+    def findDisks(self):
+        def go():
+            if DEMO:
+                r = [dict(path="/dev/nvme0n1", size=512110190592, model="SAMSUNG MZAL8512HDLU", kind="internal", windows=True, used=True, fits=True),
+                     dict(path="/dev/mmcblk0", size=255869321216, model="", kind="sd", windows=False, used=True, fits=True)]
+                return self.disksReady.emit(json.dumps(r))
+            p = subprocess.run(["pietersite-install", "--list"], capture_output=True, text=True)
+            self.disksReady.emit(p.stdout if p.returncode == 0 else "[]")
+        self.bg(go)
+
+    @Slot()
+    def findWifi(self):
+        def go():
+            if DEMO: return self.wifiReady.emit(json.dumps(dict(online=False, nets=[dict(ssid=s, bars=b, lock=l) for s, b, l in
+                (("Upstairs", 88, True), ("BT-7QK3NM", 61, True), ("Cafe Guest", 34, False))])))
+            online = subprocess.run(["nmcli", "-g", "STATE", "general"], capture_output=True, text=True).stdout.strip() == "connected"
+            p = subprocess.run(["nmcli", "-t", "-e", "yes", "-f", "SIGNAL,SECURITY,SSID", "dev", "wifi", "list", "--rescan", "yes"],
+                               capture_output=True, text=True)
+            nets = {}
+            for line in p.stdout.splitlines():
+                sig, sec, ssid = line.split(":", 2); ssid = ssid.replace("\\:", ":").replace("\\\\", "\\")
+                if ssid and int(sig) > nets.get(ssid, {"bars": -1})["bars"]: nets[ssid] = dict(ssid=ssid, bars=int(sig), lock=bool(sec.strip()))
+            self.wifiReady.emit(json.dumps(dict(online=online, nets=sorted(nets.values(), key=lambda n: -n["bars"])[:20])))
+        self.bg(go)
+
+    @Slot(str, str)
+    def joinWifi(self, ssid, password):
+        def go():
+            if DEMO: time.sleep(1); return self.wifiJoined.emit(True, "")
+            c = ["nmcli", "-w", "30", "dev", "wifi", "connect", ssid] + (["password", password] if password else [])
+            p = subprocess.run(c, capture_output=True, text=True)
+            if p.returncode: subprocess.run(["nmcli", "con", "delete", ssid], capture_output=True)
+            self.wifiJoined.emit(p.returncode == 0, "")
+        self.bg(go)
+
+    @Slot(result=str)
+    def zones(self):
+        r = {}
+        for line in Path("/usr/share/zoneinfo/tzdata.zi").read_text().splitlines():
+            f = line.split()
+            z = f[1] if f[0] == "Z" else f[2] if f[0] == "L" else ""
+            area, _, city = z.partition("/")
+            if city and area in ("Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia", "Europe", "Indian", "Pacific"):
+                r.setdefault(area, set()).add(city)
+        return json.dumps({k: sorted(v) for k, v in sorted(r.items())})
+
+    @Slot(str)
+    def install(self, cfg):
+        def go():
+            if DEMO:
+                for i in range(101): self.progress.emit(i / 100, "Copying the system"); time.sleep(.12)
+                return self.finished.emit()
+            p = subprocess.Popen(["pietersite-install", "--yes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            p.stdin.write(cfg); p.stdin.close(); err = ""
+            for line in p.stdout:
+                try: m = json.loads(line)
+                except ValueError: continue
+                if "error" in m: err = m["error"]
+                else: self.progress.emit(m["p"], m["say"])
+            if p.wait(): self.failed.emit(err or "The installer stopped unexpectedly")
+            else: self.finished.emit()
+        self.bg(go)
+
+    @Slot()
+    def restart(self): QCoreApplication.quit() if DEMO else subprocess.run(["systemctl", "reboot"])
+    @Slot()
+    def shutdown(self): QCoreApplication.quit() if DEMO else subprocess.run(["systemctl", "poweroff"])
+
+class Pads(QObject):
+    """Turns gamepads into arrow keys, Return and Escape."""
+    key = Signal(int, bool)
+    def __init__(self):
+        super().__init__(); threading.Thread(target=self.watch, daemon=True).start()
+    def watch(self):
+        try: import evdev
+        except ImportError: return
+        seen = set()
+        while True:
+            for path in evdev.list_devices():
+                if path in seen: continue
+                seen.add(path)
+                try:
+                    d = evdev.InputDevice(path)
+                    if evdev.ecodes.BTN_SOUTH in d.capabilities().get(evdev.ecodes.EV_KEY, []):
+                        threading.Thread(target=self.read, args=(d, path, seen), daemon=True).start()
+                except OSError: pass
+            time.sleep(1.5)
+    def read(self, d, path, seen):
+        from evdev import ecodes as e
+        buttons = {e.BTN_SOUTH: Qt.Key_Return, e.BTN_EAST: Qt.Key_Escape, e.BTN_DPAD_UP: Qt.Key_Up, e.BTN_DPAD_DOWN: Qt.Key_Down,
+                   e.BTN_DPAD_LEFT: Qt.Key_Left, e.BTN_DPAD_RIGHT: Qt.Key_Right, e.BTN_WEST: Qt.Key_Backspace, e.BTN_START: Qt.Key_Return}
+        axes = {e.ABS_X: (Qt.Key_Left, Qt.Key_Right), e.ABS_HAT0X: (Qt.Key_Left, Qt.Key_Right),
+                e.ABS_Y: (Qt.Key_Up, Qt.Key_Down), e.ABS_HAT0Y: (Qt.Key_Up, Qt.Key_Down)}
+        held = {}; stop = threading.Event()
+        def repeat():
+            while not stop.wait(.03):
+                now = time.monotonic()
+                for a, (k, t) in list(held.items()):
+                    if now > t: held[a] = (k, now + .09); self.key.emit(k, True)
+        threading.Thread(target=repeat, daemon=True).start()
+        def hold(src, k):
+            held.pop(src, None)
+            if k is not None: self.key.emit(k, True); held[src] = (k, time.monotonic() + .4)
+        state = {}
+        try:
+            for ev in d.read_loop():
+                if ev.type == e.EV_KEY and ev.code in buttons and ev.value < 2:
+                    k = buttons[ev.code]
+                    if k in (Qt.Key_Return, Qt.Key_Escape): self.key.emit(k, bool(ev.value))
+                    else: hold(ev.code, k if ev.value else None)
+                elif ev.type == e.EV_ABS and ev.code in axes:
+                    info = d.absinfo(ev.code); mid = (info.max + info.min) / 2; v = (ev.value - mid) / ((info.max - info.min) / 2 or 1)
+                    s = -1 if v < -.6 else 1 if v > .6 else 0 if abs(v) < .35 else state.get(ev.code, 0)
+                    if s != state.get(ev.code, 0): state[ev.code] = s; hold(ev.code, axes[ev.code][s > 0] if s else None)
+        except OSError: pass
+        stop.set(); seen.discard(path)
+
+def main():
+    app = QGuiApplication(sys.argv); bridge = Bridge(); pads = Pads(); view = QQuickView()
+    view.rootContext().setContextProperty("bridge", bridge)
+    view.setResizeMode(QQuickView.SizeRootObjectToView); view.setColor("#05070d")
+    view.setSource(QUrl.fromLocalFile(str(HERE / "ui/Main.qml")))
+    if view.status() == QQuickView.Error: sys.exit("\n".join(e.toString() for e in view.errors()))
+    pads.key.connect(lambda k, down: app.postEvent(view, QKeyEvent(QEvent.KeyPress if down else QEvent.KeyRelease, k, Qt.NoModifier)))
+    if "--window" in sys.argv: view.resize(1920, 1200); view.show()
+    else: view.showFullScreen()
+    sys.exit(app.exec())
+main()

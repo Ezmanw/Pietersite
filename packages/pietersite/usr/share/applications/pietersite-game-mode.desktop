@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Game Mode
+Comment=Leave the desktop and play
+Exec=pietersite game
+Icon=pietersite
+Categories=Game;

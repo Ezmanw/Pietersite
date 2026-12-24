@@ -1,0 +1,1 @@
+{ "KPackageStructure": "Plasma/LookAndFeel", "KPlugin": { "Id": "org.pietersite.desktop", "Name": "Pietersite", "Description": "Dark, with the stone behind it", "License": "GPL-2.0-or-later" }, "X-Plasma-APIVersion": "2" }

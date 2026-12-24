@@ -1,0 +1,6 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+h = Window.GetHeight() * 0.24;
+rock = Sprite(Image("rock.png").Scale(h * 4 / 3, h));
+rock.SetX(Window.GetX() + Window.GetWidth() / 2 - h * 2 / 3);
+rock.SetY(Window.GetY() + Window.GetHeight() / 2 - h / 2);

@@ -1,0 +1,10 @@
+[KDE]
+LookAndFeelPackage=org.pietersite.desktop
+widgetStyle=Breeze
+
+[General]
+ColorScheme=Pietersite
+AccentColor=200,32,47
+
+[Icons]
+Theme=breeze-dark

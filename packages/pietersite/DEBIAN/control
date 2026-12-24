@@ -1,0 +1,10 @@
+Package: pietersite
+Version: 0.1.0
+Architecture: all
+Maintainer: Pietersite developers <noreply@pietersite.invalid>
+Section: metapackages
+Priority: optional
+Depends: python3, btrfs-progs, gamescope, sddm, plasma-desktop, steam-installer, plymouth, power-profiles-daemon, systemd-zram-generator
+Description: Pietersite OS sessions, snapshots and artwork
+ Turns a Debian system into Pietersite: a handheld gaming OS that stays a
+ normal Debian underneath. apt works the way you expect.

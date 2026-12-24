@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Pietersite
+Comment=Game Mode or desktop, whichever you picked last
+Exec=/usr/libexec/pietersite/session
+Type=Application
+DesktopNames=KDE

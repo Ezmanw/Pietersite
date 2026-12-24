@@ -1,0 +1,6 @@
+#!/bin/sh
+cat <<'G'
+submenu "Go back to an earlier system" {
+  if [ -f ${prefix}/snapshots.cfg ]; then source ${prefix}/snapshots.cfg; fi
+}
+G

@@ -1,0 +1,11 @@
+PRETTY_NAME="Pietersite 0.1 (Debian forky)"
+NAME="Pietersite"
+VERSION_ID="0.1"
+VERSION="0.1"
+VERSION_CODENAME=forky
+DEBIAN_CODENAME=forky
+ID=pietersite
+ID_LIKE=debian
+LOGO=pietersite
+HOME_URL="https://github.com/Ezmanw/Pietersite"
+BUG_REPORT_URL="https://github.com/Ezmanw/Pietersite/issues"
