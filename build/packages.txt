@@ -78,6 +78,8 @@ alsa-utils
 rtkit
 # Desktop
 sddm
+sddm-theme-breeze
+layer-shell-qt
 plasma-desktop
 plasma-workspace
 kwin-wayland
