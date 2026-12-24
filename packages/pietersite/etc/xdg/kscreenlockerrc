@@ -1,0 +1,5 @@
+# It logs in by itself anyway, and nobody wants to type a password on a handheld
+# each time it wakes. Turn it back on in System Settings, Screen Locking.
+[Daemon]
+Autolock=false
+LockOnResume=false
