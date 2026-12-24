@@ -1,1 +1,70 @@
+<img src="art/logo.svg" width="120" alt="">
+
 # Pietersite
+
+A gaming OS for handhelds that is still a normal Debian. It starts Steam in
+Game Mode like SteamOS does, has a KDE desktop behind it, and `apt install`
+just works, because the system isn't locked.
+
+> **Early alpha.** It has been installed and started in a virtual machine. It has
+> not been tested on a real handheld yet. The first target is the Lenovo Legion Go S.
+
+## Install
+
+1. In Windows, back up anything you want to keep, run Lenovo's BIOS update, and
+   make a recovery USB with Lenovo's
+   [recovery media tool](https://support.lenovo.com/us/en/solutions/ht103653) in case you want Windows back.
+2. Get the ISO: open the latest green run under
+   [Actions](https://github.com/Ezmanw/Pietersite/actions), download `pietersite-iso` and unzip it.
+3. Write it to a USB stick (8 GB or more) with [balenaEtcher](https://etcher.balena.io), or Rufus in DD mode.
+4. With the handheld off, hold **Volume Up** and press **Power**, then choose the USB stick.
+5. Follow the installer. It works with the controls, the touchscreen or a keyboard.
+   **It erases the whole drive you pick.**
+
+The first start goes to the desktop. Open Steam there once to let it download and sign in,
+then press **Game Mode**. From then on it starts in Game Mode.
+
+## Undo
+
+The system is saved before every `apt` install, upgrade or removal.
+
+```
+pietersite snapshots       # what's saved
+pietersite rollback 3      # put number 3 back, then restart
+```
+
+If it won't start at all, choose **Go back to an earlier system** in the boot menu.
+Your own files in `/home` are never rolled back.
+
+## What to expect on a Legion Go S
+
+| | |
+|---|---|
+| Graphics, Wi-Fi, Bluetooth | Drivers and firmware are Debian's own |
+| Controls | Work as an Xbox controller. Gyro and the back buttons aren't mapped yet |
+| Power limit | `pietersite power 15`. Needs Secure Boot off. Steam's own slider doesn't work yet |
+| Updates | `sudo apt update && sudo apt full-upgrade`, or Discover. Not from Steam yet |
+
+Debian leaves the Legion drivers out of its kernel, so `pietersite-legion-dkms` builds them
+from the same kernel source. They only build for Linux 7.3; a new kernel needs a new version of that package.
+
+## Build it
+
+Needs Debian or Ubuntu, root, and about 20 GB.
+
+```
+export WORK=/var/tmp/pietersite
+sudo -E build/10-base.sh     # Debian plus our package list, slow, only needed now and then
+sudo -E build/20-image.sh    # our packages and the ISO
+```
+
+| | |
+|---|---|
+| `packages/pietersite` | sessions, snapshots, theme |
+| `packages/pietersite-installer` | the installer; `pietersite-install` does the work, `app` is the window |
+| `packages/pietersite-legion-dkms` | Legion Go and Go S drivers (GPL, from Linux) |
+| `art` | the stone, logo and sounds |
+| `tests/vm.py` | runs the ISO in a VM |
+
+Steam isn't included; it is downloaded from Valve when you first open it.
+Pietersite isn't connected to Valve, Lenovo or Debian.
