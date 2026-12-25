@@ -1,9 +1,9 @@
 # Rock sounds
 
-`python3 make.py river` works out what river pebbles sound like when a hand moves them on
-limestone, and writes the WAVs to `river/`. `slate` and `kiln` are two other sets.
+`python3 make.py kiln` works out what stoneware and porcelain sound like when a hand moves them on
+soapstone, and writes the WAVs to `kiln/`. `river` and `slate` are two other sets.
 No recordings are used. It takes a few minutes and needs numpy, scipy, gcc and ffmpeg.
 
-The finished `river` set is kept in the installer package, so a normal build doesn't run this.
+The finished `kiln` set is kept in the installer package, so a normal build doesn't run this.
 To switch sets, copy the other folder's WAVs over
 `packages/pietersite-installer/usr/lib/pietersite-installer/sounds/`.
