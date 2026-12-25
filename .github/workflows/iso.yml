@@ -28,7 +28,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates curl git mmdebstrap \
-            debian-archive-keyring xorriso squashfs-tools mtools dosfstools librsvg2-bin \
+            debian-archive-keyring xorriso squashfs-tools mtools dosfstools librsvg2-bin cargo \
             python3-numpy python3-scipy python3-pil shellcheck
       - uses: actions/checkout@v4
       - name: Check scripts
@@ -39,6 +39,8 @@ jobs:
           find packages -name __pycache__ -exec rm -rf {} +
       - name: Base system
         run: WORK="$RUNNER_TEMP/work" KEYRING=/usr/share/keyrings/debian-archive-keyring.pgp build/10-base.sh
+      - name: InputPlumber
+        run: WORK="$RUNNER_TEMP/work" build/15-inputplumber.sh
       - name: ISO
         run: |
           mkdir -p out
@@ -86,9 +88,24 @@ jobs:
           path: shots/
           retention-days: 14
 
+  controls:
+    # Plug a pretend Legion Go S controller into the image and use its buttons and gyro.
+    needs: iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pietersite-iso, path: iso }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 xorriso
+          sudo chmod 666 /dev/kvm
+          tests/legion.sh iso/*.iso
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [iso, try-it]
+    needs: [iso, try-it, controls]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

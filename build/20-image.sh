@@ -48,7 +48,7 @@ fi
 cp "$ART"/qsb/*.qsb "$ui/"
 for p in pietersite pietersite-legion-dkms pietersite-installer; do
   chown -R root:root "$D/$p"; dpkg-deb -b --root-owner-group -Zzstd -z3 "$D/$p" "$D/$p.deb" >/dev/null; done
-mkdir "$R/tmp/debs"; cp "$D"/*.deb "$R/tmp/debs/"
+mkdir "$R/tmp/debs"; cp "$D"/*.deb "$WORK"/inputplumber_*_amd64.deb "$R/tmp/debs/"
 in_r sh -c 'apt-get install -y --no-install-recommends /tmp/debs/*.deb'; rm -rf "$R/tmp/debs"
 in_r dkms status
 
@@ -96,11 +96,11 @@ set default=0
 set color_normal=light-gray/black
 set color_highlight=white/red
 menuentry "Install Pietersite" {
-  linux /live/vmlinuz boot=live systemd.unit=installer.target quiet splash ${EXTRA_CMDLINE:-}
+  linux /live/vmlinuz boot=live systemd.unit=installer.target systemd.mask=inputplumber.service quiet splash ${EXTRA_CMDLINE:-}
   initrd /live/initrd
 }
 menuentry "Install Pietersite (basic graphics)" {
-  linux /live/vmlinuz boot=live systemd.unit=installer.target nomodeset ${EXTRA_CMDLINE:-}
+  linux /live/vmlinuz boot=live systemd.unit=installer.target systemd.mask=inputplumber.service nomodeset ${EXTRA_CMDLINE:-}
   initrd /live/initrd
 }
 menuentry "Rescue terminal" {

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Runs as root inside a test VM. Plugs in a pretend Legion Go S controller
+(same USB ID, interfaces and reports as the real one, over the kernel's dummy
+USB bus), uses its buttons and gyro, and checks what the virtual Steam Deck
+controller says. The report layout is from InputPlumber's own Go S driver."""
+import glob, os, select, struct, subprocess, sys, threading, time
+from pathlib import Path
+
+def sh(c, check=True): return subprocess.run(c, shell=True, check=check, text=True, capture_output=True).stdout
+def report(rid, size, out=None):          # a plain vendor-defined HID report
+    d = b"\x06\x00\xff\x09\x01\xa1\x01"
+    for r, n in rid: d += (bytes([0x85, r]) if r else b"") + b"\x09\x01\x15\x00\x26\xff\x00\x75\x08" + bytes([0x95, n]) + b"\x81\x02"
+    if out: d += bytes([0x85, out[0]]) + b"\x09\x02\x95" + bytes([out[1]]) + b"\x91\x02"
+    return d + b"\xc0"
+# interface: (descriptor, report length). Only 2, 5 and 6 matter; the others keep the numbering right.
+IFACES = {i: (report([(0, 8)], 8), 8) for i in range(7)}
+IFACES[2] = (report([(0x31, 9)], 10), 10); IFACES[5] = (report([(1, 8), (2, 8)], 9), 9); IFACES[6] = (report([(0, 32)], 32), 32)
+
+def plug_in():
+    for m in ("libcomposite", "dummy_hcd", "usb_f_hid", "uhid"): sh(f"modprobe {m}")
+    sh("mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config")
+    g = Path("/sys/kernel/config/usb_gadget/legion"); g.mkdir()
+    (g / "idVendor").write_text("0x1a86"); (g / "idProduct").write_text("0xe310"); (g / "bcdUSB").write_text("0x0200")
+    st = g / "strings/0x409"; st.mkdir(parents=True, exist_ok=True); (st / "manufacturer").write_text("wch.cn"); (st / "product").write_text("Legion Go S")
+    c = g / "configs/c.1"; c.mkdir(parents=True)
+    for i, (d, n) in IFACES.items():
+        f = g / f"functions/hid.usb{i}"; f.mkdir(parents=True)
+        (f / "report_length").write_text(str(n)); (f / "report_desc").write_bytes(d)
+        if (f / "no_out_endpoint").exists(): (f / "no_out_endpoint").write_text("1")
+        (c / f"hid.usb{i}").symlink_to(f)
+    (g / "UDC").write_text(os.listdir("/sys/class/udc")[0]); time.sleep(2)
+
+state = {"pad": bytearray(32), "gyro": (0, 0, 0)}
+def send(i, make):
+    fd = os.open(f"/dev/hidg{i}", os.O_RDWR | os.O_NONBLOCK)
+    while True:
+        try: os.write(fd, make())
+        except (BlockingIOError, OSError): pass
+        time.sleep(.008)
+
+def deck_node():
+    for h in glob.glob("/sys/class/hidraw/*"):
+        if "28DE" in Path(h, "device/uevent").read_text().upper() and "1205" in Path(h, "device/uevent").read_text(): return "/dev/" + os.path.basename(h)
+
+def bit(b, n): return bool(b[n // 8] & (0x80 >> (n % 8)))
+seen = {}
+def watch(node):
+    fd = os.open(node, os.O_RDWR)
+    while True:
+        b = os.read(fd, 64)
+        if len(b) == 64 and b[2] == 9: seen["last"] = b
+
+def main():
+    print("machine:", Path("/sys/class/dmi/id/sys_vendor").read_text().strip(), Path("/sys/class/dmi/id/product_name").read_text().strip())
+    # The pretend pad can't answer the settings driver, so leave that one out here.
+    Path("/run/modprobe.d").mkdir(exist_ok=True); Path("/run/modprobe.d/test.conf").write_text("install hid-lenovo-go-s /bin/true\n")
+    plug_in()
+    threading.Thread(target=send, args=(6, lambda: bytes(state["pad"])), daemon=True).start()
+    threading.Thread(target=send, args=(5, lambda: struct.pack("<BBBhhh", 2, 0, 0, *state["gyro"])), daemon=True).start()
+    for _ in range(90):
+        node = deck_node()
+        if node: break
+        time.sleep(1)
+    print("inputplumber:", sh("systemctl is-active inputplumber", check=False).strip(), "| virtual Deck controller:", node)
+    if not node: print(sh("journalctl -u inputplumber --no-pager | tail -n 40; ls -l /dev/hidraw*", check=False)); return 1
+    threading.Thread(target=watch, args=(node,), daemon=True).start(); time.sleep(2)
+    bad = 0
+    # name on the Legion, byte and bit it sets, name on the Deck, bit it should set
+    for name, byte, mask, deck, want in (("A", 1, 0x01, "A", 64), ("back button Y1", 2, 0x01, "L4", 110), ("back button Y2", 2, 0x02, "R4", 109),
+                                         ("Legion button", 0, 0x01, "Steam", 74), ("quick menu button", 0, 0x02, "...", 117)):
+        off = "last" in seen and not bit(seen["last"], want)
+        state["pad"][byte] = mask; time.sleep(1); on = "last" in seen and bit(seen["last"], want)
+        state["pad"][byte] = 0; time.sleep(1); back = "last" in seen and not bit(seen["last"], want)
+        ok = off and on and back; bad += not ok; print(("ok  " if ok else "FAIL"), name, "->", deck, "" if ok else (off, on, back))
+    gyro = lambda: struct.unpack_from("<hhh", seen.get("last", bytes(64)), 30)
+    still = gyro()
+    for n, axis in enumerate("xyz"):
+        v = [0, 0, 0]; v[n] = 900; state["gyro"] = tuple(v); time.sleep(1); moved = gyro(); state["gyro"] = (0, 0, 0); time.sleep(.5)
+        ok = max(map(abs, moved)) > 200 and max(map(abs, still)) < 50; bad += not ok; print(("ok  " if ok else "FAIL"), f"gyro {axis}: {still} -> {moved}")
+    if bad: print(sh("journalctl -u inputplumber --no-pager | tail -n 40", check=False))
+    return bad
+
+try: r = main()
+except Exception as e: import traceback; traceback.print_exc(); r = 1
+print("LEGION-CONTROLS-" + ("BROKEN" if r else "WORK"), flush=True)
