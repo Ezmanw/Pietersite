@@ -24,8 +24,11 @@ just works, because the system isn't locked.
 5. Follow the installer. It works with the controls, the touchscreen or a keyboard.
    **It erases the whole drive you pick.**
 
-The first start goes to the desktop. Open Steam there once to let it download and sign in,
-then press **Game Mode**. From then on it starts in Game Mode.
+The first start goes straight to Game Mode, where Steam downloads itself and asks you to sign in.
+That takes a few minutes. Without internet you get the desktop instead: join a network there, then open **Game Mode**.
+
+If Game Mode gets stuck on a black screen, hold the power button until it turns off.
+The next start goes to the desktop and tells you where the log is.
 
 ## Undo
 
@@ -69,5 +72,5 @@ sudo -E build/20-image.sh    # our packages and the ISO
 | `art` | the stone, logo and sounds |
 | `tests/vm.py` | runs the ISO in a VM |
 
-Steam isn't included; it is downloaded from Valve when you first open it.
+Steam isn't included; it is downloaded from Valve on the first start.
 Pietersite isn't connected to Valve, Lenovo or Debian.

@@ -36,7 +36,7 @@ v keys "$vm" ret; sleep 6; v stop "$vm"            # pull the stick out
 mv "$vm/serial.log" "$out/serial-install.log" 2>/dev/null || true
 sleep 2; v start "$vm" ${SECURE:+--secure}
 sleep 9; shot 14-first-boot
-sleep 75; shot 15-desktop
+sleep 100; shot 15-desktop
 v keys "$vm" meta_l wait:4; shot 16-menu
 v keys "$vm" esc wait:1 ctrl+alt+t wait:7 a:fastfetch ret wait:5; shot 17-terminal
 v keys "$vm" "a:sudo pietersite snapshot First try" ret wait:2 a:hunter22 ret wait:4 "a:sudo pietersite snapshots" ret wait:3 \
@@ -51,10 +51,10 @@ v keys "$vm" "a:test ! -e /usr/games/cowsay && test -e ~/still-here && echo ROLL
 grep -aq ROLLBACK-WORKS "$vm/serial.log" || { echo "Rollback didn't do what it should"; exit 1; }
 echo "Rollback works."
 
-# Steam: asked for before it is set up, then downloaded for real.
-v keys "$vm" "a:clear; pietersite game" ret wait:8; shot 22-steam-first
+# Steam, downloaded for real. From the desktop, since there is no GPU for Game Mode here.
+v keys "$vm" "a:clear; steam" ret wait:8; shot 22-steam-first
 v keys "$vm" tab ret; sleep 150; shot 23-steam
-# Pretend Steam is ready, to see Game Mode fail politely: there is no real GPU here.
+# Ask for Game Mode again, to see Game Mode fail politely: there is no real GPU here.
 if [ -n "${GAME:-1}" ]; then
   v keys "$vm" alt+f4 wait:2 ctrl+alt+t wait:5 "a:clear; pietersite game" ret; sleep 75; shot 24-game-mode
   v keys "$vm" ctrl+alt+t wait:6 "a:tail -n 25 ~/.config/pietersite/game-session.log" ret wait:3; shot 25-game-mode-log

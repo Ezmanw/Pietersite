@@ -158,7 +158,7 @@ Item {
 
     Component { id: pWifi; ListPage {
         readonly property var nets: win.wifi ? win.wifi.nets : []
-        title: "Get online"; sub: win.wifiNote || (!win.wifi ? "Looking for Wi-Fi\u2026" : win.wifi.online ? "You're already connected." : nets.length ? "Steam needs this later. The install itself works without it." : "No Wi-Fi found. You can carry on without it.")
+        title: "Get online"; sub: win.wifiNote || (!win.wifi ? "Looking for Wi-Fi\u2026" : win.wifi.online ? "You're already connected." : nets.length ? "Steam downloads from Valve the first time you start, so it needs this." : "No Wi-Fi found. You can carry on, and connect later for Steam.")
         rows: nets.map(n => ({ t: n.ssid, d: (n.bars > 65 ? "Strong" : n.bars > 40 ? "Fair" : "Weak") + (n.lock ? "" : ", no password") }))
               .concat([{ t: win.wifi && win.wifi.online ? "Continue" : "Skip for now" }, { t: "Search again" }])
         onChosen: i => { win.wifiNote = ""

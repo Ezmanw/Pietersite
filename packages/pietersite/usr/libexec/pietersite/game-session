@@ -1,6 +1,6 @@
 #!/bin/bash
 # gamescope with Steam's gamepad interface on top.
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"
+export PATH="/usr/libexec/pietersite/first-run:/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"
 export XDG_CURRENT_DESKTOP=gamescope XDG_SESSION_DESKTOP=gamescope
 export STEAM_USE_MANGOAPP=1 STEAM_MANGOAPP_PRESETS_SUPPORTED=1 STEAM_DISABLE_MANGOAPP_ATOM_WORKAROUND=1
 export STEAM_USE_DYNAMIC_VRS=1 STEAM_GAMESCOPE_HDR_SUPPORTED=1 STEAM_GAMESCOPE_VRR_SUPPORTED=1

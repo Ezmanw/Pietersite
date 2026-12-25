@@ -1,21 +1,43 @@
 #!/bin/bash
 # Logged in by SDDM, which logs straight back in when we exit. So "switch
 # session" is just: write down where to go, then quit.
+here=$(dirname "$(readlink -f "$0")")
 state="${XDG_CONFIG_HOME:-$HOME/.config}/pietersite"
 mkdir -p "$state"
-mode=$(cat "$state/mode" 2>/dev/null || echo desktop)
+steam_ready() { [ -e "$HOME/.steam/root/steam.sh" ] || [ -e "$HOME/.steam/steam/steam.sh" ] || [ -e "$HOME/.steam/debian-installation/steam.sh" ]; }
+to_desktop() { echo desktop >"$state/mode"; echo "$1" >"$state/message"; mode=desktop; }
+
+mode=$(cat "$state/mode" 2>/dev/null || echo game)
 if [ -f "$state/next" ]; then mode=$(cat "$state/next"); rm -f "$state/next"; fi
 
 if [ "$mode" = game ]; then
+  if [ -f "$state/trying" ] && [ ! -f "$state/worked" ]; then
+    # Last time never got going and never came back: someone had to hold the power button.
+    rm -f "$state/trying"; to_desktop hung
+  elif ! steam_ready && ! "${NM_ONLINE:-nm-online}" -q -t 25; then
+    to_desktop offline
+  fi
+fi
+
+if [ "$mode" = game ]; then
   start=$SECONDS
-  /usr/libexec/pietersite/game-session >"$state/game-session.log" 2>&1
+  [ -f "$state/worked" ] || { touch "$state/trying"; sync -f "$state"; }
+  # Steam up for a good while counts as working. From then on we trust Game Mode.
+  ( for _ in $(seq 240); do
+      sleep "${TICK:-15}"
+      if steam_ready && pgrep -u "$UID" -x steamwebhelper >/dev/null; then
+        n=$((${n:-0} + 1)); [ "$n" -lt 4 ] || { touch "$state/worked"; rm -f "$state/trying"; break; }
+      fi
+    done ) & watcher=$!
+  "$here/game-session" >"$state/game-session.log" 2>&1
+  pkill -P "$watcher" 2>/dev/null; kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  rm -f "$state/trying"
   # Twice in a row under 20 seconds means Game Mode is broken on this machine.
   # Go to the desktop instead of looping on a black screen.
   if [ $((SECONDS - start)) -lt 20 ] && [ ! -f "$state/next" ]; then
-    if [ -f "$state/failed-once" ]; then
-      rm -f "$state/failed-once" "$state/mode"; touch "$state/game-mode-failed"
+    if [ -f "$state/failed-once" ]; then rm -f "$state/failed-once"; to_desktop failed
     else touch "$state/failed-once"; fi
   else rm -f "$state/failed-once"; fi
   exit 0
 fi
-exec /usr/bin/startplasma-wayland
+exec "${DESKTOP:-/usr/bin/startplasma-wayland}"

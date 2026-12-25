@@ -22,19 +22,11 @@ def need_root():
     if os.geteuid(): os.execvp("sudo", ["sudo", os.path.realpath(__file__), *sys.argv[1:]])
 
 # ---- modes
-def steam_ready():
-    # steam.sh is only there once Steam has downloaded itself.
-    return any((Path.home() / d / "steam.sh").exists() for d in (".steam/root", ".steam/steam", ".steam/debian-installation"))
-
 def switch(mode):
-    if mode == "game" and not steam_ready():
-        msg = "Steam isn't set up yet. Let it download, sign in, then choose Game Mode again."
-        print(msg); subprocess.run(["notify-send", "-a", "Game Mode", "-i", "steam", "One thing first", msg])
-        subprocess.Popen(["/usr/games/steam"], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return
     STATE.mkdir(parents=True, exist_ok=True)
     if mode == "game":
         (STATE / "mode").write_text("game\n")
-        for f in ("game-mode-failed", "failed-once"): (STATE / f).unlink(missing_ok=True)
+        for f in ("message", "failed-once", "trying"): (STATE / f).unlink(missing_ok=True)
     (STATE / "next").write_text(mode + "\n")
     if os.environ.get("XDG_CURRENT_DESKTOP") == "gamescope":
         subprocess.run(["/usr/games/steam", "-shutdown"])

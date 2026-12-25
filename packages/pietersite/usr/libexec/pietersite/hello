@@ -1,8 +1,12 @@
 #!/bin/sh
-# Say so if Game Mode gave up and we ended up here instead.
+# If we ended up on the desktop instead of Game Mode, say why.
 state="${XDG_CONFIG_HOME:-$HOME/.config}/pietersite"
-[ -f "$state/game-mode-failed" ] || exit 0
-rm -f "$state/game-mode-failed"
+[ -f "$state/message" ] || exit 0
+why=$(cat "$state/message"); rm -f "$state/message"
+case "$why" in
+  offline) title="Connect to the internet"; text="Steam still has to download. Join a Wi-Fi network, then open Game Mode." ;;
+  hung) title="Game Mode got stuck last time"; text="So you're on the desktop. Open Game Mode to try again. The details are in $state/game-session.log" ;;
+  *) title="Game Mode didn't start"; text="It stopped twice in a row, so you're on the desktop. The details are in $state/game-session.log" ;;
+esac
 sleep 4
-exec notify-send -a "Game Mode" -i input-gaming -u critical "Game Mode didn't start" \
-  "It stopped twice in a row, so you're back on the desktop. The details are in $state/game-session.log"
+exec notify-send -a "Game Mode" -i input-gaming -u critical "$title" "$text"

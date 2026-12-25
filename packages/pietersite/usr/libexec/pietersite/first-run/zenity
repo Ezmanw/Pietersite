@@ -1,0 +1,6 @@
+#!/bin/sh
+# Debian's Steam launcher asks "Install Steam?" in a small window that a gamepad
+# can't answer. The installer already told people Steam would be downloaded, so
+# say yes to that one question. Everything else goes to the real zenity.
+case " $* " in *" --question "*"Steam installer"*) exit 0 ;; esac
+exec /usr/bin/zenity "$@"
