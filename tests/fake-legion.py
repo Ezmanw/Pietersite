@@ -84,6 +84,17 @@ def main():
     real = ["/dev/" + os.path.basename(h) for h in glob.glob("/sys/class/hidraw/*") if "1A86" in Path(h, "device/uevent").read_text().upper()]
     ok = len(real) == 3 and all(os.stat(d).st_mode & 0o777 == 0 for d in real); bad += not ok
     print(("ok  " if ok else "FAIL"), "original controller is hidden", "" if ok else [(d, oct(os.stat(d).st_mode)) for d in real])
+    # Valve's settings service: does it start, and does it know what it is running on?
+    sh("systemctl start steamos-manager; systemctl start user@0; systemctl --user -M root@ start steamos-manager", check=False); time.sleep(4)
+    who = sh("busctl --user -M root@ get-property com.steampowered.SteamOSManager1 /com/steampowered/SteamOSManager1 com.steampowered.SteamOSManager1.Manager2 DeviceModel 2>&1", check=False).strip()
+    up = sh("systemctl is-active steamos-manager", check=False).strip(); ok = up == "active" and "legion_go_s" in who; bad += not ok
+    print(("ok  " if ok else "FAIL"), "SteamOS Manager:", up, who)
+    if not ok: print(sh("journalctl -b --no-pager | grep -i steamos-manager | tail -n 25; busctl --user -M root@ introspect com.steampowered.SteamOSManager1 /com/steampowered/SteamOSManager1 | head -60", check=False))
+    ppd = sh("systemctl start power-profiles-daemon; systemctl is-active power-profiles-daemon", check=False).strip(); ok = ppd != "active"; bad += not ok
+    print(("ok  " if ok else "FAIL"), "nothing else sets the power profile:", ppd)
+    want = {"vm.swappiness": "180", "kernel.split_lock_mitigate": "0", "vm.max_map_count": "2147483642", "net.ipv4.tcp_fin_timeout": "5", "kernel.sched_cfs_bandwidth_slice_us": "3000"}
+    off = {k: v for k in want if (v := sh(f"sysctl -n {k}", check=False).strip()) != want[k]}; bad += bool(off)
+    print("FAIL" if off else "ok  ", "tuning is applied", off or "")
     if bad: print(sh("journalctl -u inputplumber --no-pager | tail -n 40", check=False))
     return bad
 

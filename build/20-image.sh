@@ -48,7 +48,7 @@ fi
 cp "$ART"/qsb/*.qsb "$ui/"
 for p in pietersite pietersite-legion-dkms pietersite-installer; do
   chown -R root:root "$D/$p"; dpkg-deb -b --root-owner-group -Zzstd -z3 "$D/$p" "$D/$p.deb" >/dev/null; done
-mkdir "$R/tmp/debs"; cp "$D"/*.deb "$WORK"/inputplumber_*_amd64.deb "$R/tmp/debs/"
+mkdir "$R/tmp/debs"; cp "$D"/*.deb "$WORK"/{inputplumber,steamos-manager}_*_amd64.deb "$R/tmp/debs/"
 in_r sh -c 'apt-get install -y --no-install-recommends /tmp/debs/*.deb'; rm -rf "$R/tmp/debs"
 in_r dkms status
 

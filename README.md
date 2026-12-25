@@ -63,6 +63,7 @@ Needs Debian or Ubuntu, root, and about 20 GB.
 export WORK=/var/tmp/pietersite
 sudo -E build/10-base.sh     # Debian plus our package list, slow, only needed now and then
 sudo -E build/15-inputplumber.sh  # controller support, only needed once (wants cargo)
+sudo -E build/16-steamos-manager.sh # Valve's power settings service, only needed once
 sudo -E build/20-image.sh    # our packages and the ISO
 ```
 

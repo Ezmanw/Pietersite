@@ -21,7 +21,7 @@ U
 acc=(-accel "tcg,thread=multi"); [ ! -w /dev/kvm ] || acc=(-accel kvm)
 # InputPlumber's Go S profile also wants an AMD processor.
 timeout "${LIMIT:-900}" qemu-system-x86_64 -machine q35 "${acc[@]}" -cpu EPYC -m 4G -smp 4 -display none -no-reboot \
-  -smbios type=1,manufacturer=LENOVO,product=83N6,version="Legion Go S 8ARP1" \
+  -smbios type=1,manufacturer=LENOVO,product=83L3,version="Legion Go S 8ARP1" \
   -drive "file=$iso,if=virtio,format=raw,readonly=on" -drive "file=$t/s,if=none,id=s,format=raw,readonly=on" -device virtio-blk-pci,drive=s,serial=script \
   -kernel "$t/k" -initrd "$t/i" -serial "file:$t/boot" -serial "file:$t/log" \
   -smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.legion-test.service=$unit" \

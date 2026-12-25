@@ -42,6 +42,8 @@ jobs:
         run: WORK="$RUNNER_TEMP/work" KEYRING=/usr/share/keyrings/debian-archive-keyring.pgp build/10-base.sh
       - name: InputPlumber
         run: WORK="$RUNNER_TEMP/work" build/15-inputplumber.sh
+      - name: SteamOS Manager
+        run: WORK="$RUNNER_TEMP/work" build/16-steamos-manager.sh
       - name: ISO
         run: |
           mkdir -p out
