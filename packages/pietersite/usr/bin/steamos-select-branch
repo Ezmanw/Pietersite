@@ -1,0 +1,4 @@
+#!/bin/sh
+# Steam asks this for update channels. There is only one.
+case "$1" in -l) echo rel ;; -c) echo rel ;; esac
+exit 0

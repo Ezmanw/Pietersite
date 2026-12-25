@@ -1,4 +1,4 @@
 #!/bin/sh
-# Steam asks this for system updates. 7 means "nothing to do".
-# Updates go through apt or Discover for now.
-exit 7
+# Steam asks this for system updates. Ours come from apt or Discover for now.
+case " $* " in *" --supports-duplicate-detection "*) exit 0 ;; esac
+exit 7   # nothing to update

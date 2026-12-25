@@ -1,7 +1,7 @@
-PRETTY_NAME="Pietersite 0.2 (Debian forky)"
+PRETTY_NAME="Pietersite 0.3 (Debian forky)"
 NAME="Pietersite"
-VERSION_ID="0.2"
-VERSION="0.2"
+VERSION_ID="0.3"
+VERSION="0.3"
 VERSION_CODENAME=forky
 DEBIAN_CODENAME=forky
 ID=pietersite

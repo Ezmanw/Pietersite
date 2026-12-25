@@ -1,0 +1,3 @@
+#!/bin/sh
+# Steam asks this for BIOS updates. Pietersite never touches the BIOS.
+exit 0

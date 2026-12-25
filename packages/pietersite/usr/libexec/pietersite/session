@@ -30,7 +30,7 @@ if [ "$mode" = game ]; then
       fi
     done ) & watcher=$!
   "$here/game-session" >"$state/game-session.log" 2>&1
-  pkill -P "$watcher" 2>/dev/null; kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  pkill -P "$watcher" 2>/dev/null; kill "$watcher" 2>/dev/null
   rm -f "$state/trying"
   # Twice in a row under 20 seconds means Game Mode is broken on this machine.
   # Go to the desktop instead of looping on a black screen.

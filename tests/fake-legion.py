@@ -85,7 +85,7 @@ def main():
     ok = len(real) == 3 and all(os.stat(d).st_mode & 0o777 == 0 for d in real); bad += not ok
     print(("ok  " if ok else "FAIL"), "original controller is hidden", "" if ok else [(d, oct(os.stat(d).st_mode)) for d in real])
     # Valve's settings service: does it start, and does it know what it is running on?
-    sh("systemctl start steamos-manager; systemctl start user@0; systemctl --user -M root@ start steamos-manager", check=False); time.sleep(4)
+    sh("systemctl start user@0", check=False); time.sleep(4)
     who = sh("busctl --user -M root@ get-property com.steampowered.SteamOSManager1 /com/steampowered/SteamOSManager1 com.steampowered.SteamOSManager1.Manager2 DeviceModel 2>&1", check=False).strip()
     up = sh("systemctl is-active steamos-manager", check=False).strip(); ok = up == "active" and "legion_go_s" in who; bad += not ok
     print(("ok  " if ok else "FAIL"), "SteamOS Manager:", up, who)

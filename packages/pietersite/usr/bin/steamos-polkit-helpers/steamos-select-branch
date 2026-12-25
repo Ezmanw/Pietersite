@@ -1,0 +1,3 @@
+#!/bin/sh
+# Where Steam looks for it.
+exec /usr/bin/steamos-select-branch "$@"
