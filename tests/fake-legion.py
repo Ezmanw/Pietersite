@@ -12,27 +12,30 @@ def report(rid, size, out=None):          # a plain vendor-defined HID report
     for r, n in rid: d += (bytes([0x85, r]) if r else b"") + b"\x09\x01\x15\x00\x26\xff\x00\x75\x08" + bytes([0x95, n]) + b"\x81\x02"
     if out: d += bytes([0x85, out[0]]) + b"\x09\x02\x95" + bytes([out[1]]) + b"\x91\x02"
     return d + b"\xc0"
-# interface: (descriptor, report length). Only 2, 5 and 6 matter; the others keep the numbering right.
-IFACES = {i: (report([(0, 8)], 8), 8) for i in range(7)}
-IFACES[2] = (report([(0x31, 9)], 10), 10); IFACES[5] = (report([(1, 8), (2, 8)], 9), 9); IFACES[6] = (report([(0, 32)], 32), 32)
+# The real one has seven interfaces. Linux can only fake four HID ones, so the ones that
+# don't matter here are serial ports, which take two numbers each: 0-1, [2], 3-4, [5], [6].
+ORDER = ["acm.a", "hid.2", "acm.b", "hid.5", "hid.6"]
+IFACES = {2: (report([(0x31, 9)], 10), 10), 5: (report([(1, 8), (2, 8)], 9), 9), 6: (report([(0, 32)], 32), 32)}
+NODE = {2: 0, 5: 1, 6: 2}      # which /dev/hidgN each one is
 
 def plug_in():
-    for m in ("libcomposite", "dummy_hcd", "usb_f_hid", "uhid"): sh(f"modprobe {m}")
+    for m in ("libcomposite", "dummy_hcd", "usb_f_hid", "usb_f_acm", "uhid"): sh(f"modprobe {m}")
     sh("mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config")
     g = Path("/sys/kernel/config/usb_gadget/legion"); g.mkdir()
     (g / "idVendor").write_text("0x1a86"); (g / "idProduct").write_text("0xe310"); (g / "bcdUSB").write_text("0x0200")
     st = g / "strings/0x409"; st.mkdir(parents=True, exist_ok=True); (st / "manufacturer").write_text("wch.cn"); (st / "product").write_text("Legion Go S")
     c = g / "configs/c.1"; c.mkdir(parents=True)
-    for i, (d, n) in IFACES.items():
-        f = g / f"functions/hid.usb{i}"; f.mkdir(parents=True)
-        (f / "report_length").write_text(str(n)); (f / "report_desc").write_bytes(d)
-        if (f / "no_out_endpoint").exists(): (f / "no_out_endpoint").write_text("1")
-        (c / f"hid.usb{i}").symlink_to(f)
+    for name in ORDER:
+        f = g / f"functions/{name}"; f.mkdir(parents=True)
+        if name.startswith("hid"):
+            d, n = IFACES[int(name[4:])]; (f / "report_length").write_text(str(n)); (f / "report_desc").write_bytes(d)
+            if (f / "no_out_endpoint").exists(): (f / "no_out_endpoint").write_text("1")
+        (c / name).symlink_to(f)
     (g / "UDC").write_text(os.listdir("/sys/class/udc")[0]); time.sleep(2)
 
 state = {"pad": bytearray(32), "gyro": (0, 0, 0)}
 def send(i, make):
-    fd = os.open(f"/dev/hidg{i}", os.O_RDWR | os.O_NONBLOCK)
+    fd = os.open(f"/dev/hidg{NODE[i]}", os.O_RDWR | os.O_NONBLOCK)
     while True:
         try: os.write(fd, make())
         except (BlockingIOError, OSError): pass
@@ -40,7 +43,7 @@ def send(i, make):
 
 def deck_node():
     for h in glob.glob("/sys/class/hidraw/*"):
-        if "28DE" in Path(h, "device/uevent").read_text().upper() and "1205" in Path(h, "device/uevent").read_text(): return "/dev/" + os.path.basename(h)
+        if "28DE" in Path(h, "device/uevent").read_text().upper(): return "/dev/" + os.path.basename(h)
 
 def bit(b, n): return bool(b[n // 8] & (0x80 >> (n % 8)))
 seen = {}
@@ -77,6 +80,10 @@ def main():
     for n, axis in enumerate("xyz"):
         v = [0, 0, 0]; v[n] = 900; state["gyro"] = tuple(v); time.sleep(1); moved = gyro(); state["gyro"] = (0, 0, 0); time.sleep(.5)
         ok = max(map(abs, moved)) > 200 and max(map(abs, still)) < 50; bad += not ok; print(("ok  " if ok else "FAIL"), f"gyro {axis}: {still} -> {moved}")
+    # Games must not see the original as well, or every press counts twice.
+    real = ["/dev/" + os.path.basename(h) for h in glob.glob("/sys/class/hidraw/*") if "1A86" in Path(h, "device/uevent").read_text().upper()]
+    ok = len(real) == 3 and all(os.stat(d).st_mode & 0o777 == 0 for d in real); bad += not ok
+    print(("ok  " if ok else "FAIL"), "original controller is hidden", "" if ok else [(d, oct(os.stat(d).st_mode)) for d in real])
     if bad: print(sh("journalctl -u inputplumber --no-pager | tail -n 40", check=False))
     return bad
 

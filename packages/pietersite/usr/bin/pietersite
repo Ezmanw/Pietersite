@@ -13,6 +13,8 @@ HELP = """\
   pietersite snapshots          list saved systems
   pietersite rollback <number>  put a saved system back (your files stay)
   pietersite power [watts]      show or set the power limit (Legion handhelds)
+  pietersite light <colour>     joystick light: orange, blue, #ff5500, off ... (Legion Go S)
+  pietersite light <effect>     breathe, rainbow, chroma or solid; or a brightness like 40%
 """
 
 def run(*c, **k): return subprocess.run(c, check=True, text=True, **k)
@@ -119,6 +121,48 @@ def cmd_power(args):
         w = min(max(int(args[0]), rd(a, "min_value")), rd(a, "max_value"))
         (a / "current_value").write_text(str(w)); print(f"{a.name:14} {w} W")
 
+# ---- joystick light
+LIGHT = Path("/sys/class/leds/go_s:rgb:joystick_rings"); LIGHT_SAVED = Path("/var/lib/pietersite/light.json")
+COLOURS = dict(orange=(255, 60, 0), red=(255, 0, 0), blue=(0, 40, 255), navy=(0, 10, 110), green=(0, 255, 0), yellow=(255, 170, 0),
+               purple=(130, 0, 255), pink=(255, 30, 110), cyan=(0, 200, 255), white=(255, 190, 150))
+EFFECTS = dict(solid="monocolor", breathe="breathe", rainbow="rainbow", chroma="chroma")
+def cmd_light(args):
+    if not LIGHT.is_dir(): die("no joystick light found (Legion Go S only; it also needs Secure Boot off)")
+    want = dict(on=True, colour=COLOURS["orange"], effect="solid", bright=60)
+    try: want.update(json.loads(LIGHT_SAVED.read_text()))
+    except (OSError, ValueError): pass
+    restore = args == ["--restore"]
+    for a in [] if restore else [x.lower() for x in args]:
+        if a in ("off", "on"): want["on"] = a == "on"; continue
+        want["on"] = True
+        if a in COLOURS: want["colour"] = COLOURS[a]
+        elif a in EFFECTS: want["effect"] = a
+        elif re.fullmatch(r"#?[0-9a-f]{6}", a): want["colour"] = tuple(bytes.fromhex(a.lstrip("#")))
+        elif re.fullmatch(r"\d{1,3}%", a) and int(a[:-1]) <= 100: want["bright"] = int(a[:-1])
+        else: die(f"I don't know '{a}'. Colours: {', '.join(COLOURS)}, or like #ff5500. Effects: {', '.join(EFFECTS)}. Brightness: 40%")
+    def put(f, v):
+        for left in range(10 if restore else 1, 0, -1):      # at start-up the driver may still be waking up
+            try: (LIGHT / f).write_text(v); return
+            except OSError:
+                if left == 1: raise
+                time.sleep(.3)
+    if args:
+        try:
+            put("enabled", "true" if want["on"] else "false")
+            if want["on"]:
+                put("mode", "custom"); put("effect", EFFECTS[want["effect"]])
+                order = (LIGHT / "multi_index").read_text().split(); rgb = dict(zip(("red", "green", "blue"), want["colour"]))
+                put("multi_intensity", " ".join(str(rgb[c]) for c in order)); put("brightness", str(want["bright"]))
+        except PermissionError: die("not allowed to change the light; log out and back in, or use sudo")
+        except OSError as e: die(f"the controller refused that ({e.strerror})")
+        if not restore: LIGHT_SAVED.write_text(json.dumps(want))
+    if restore:       # run as root by udev: let whoever is in the input group change it later
+        import grp
+        gid = grp.getgrnam("input").gr_gid
+        for f in ("enabled", "mode", "effect", "multi_intensity", "brightness"): os.chown(LIGHT / f, 0, gid); os.chmod(LIGHT / f, 0o664)
+    elif not want["on"]: print("Light off.")
+    else: print("#%02x%02x%02x, %s, %d%%" % (*want["colour"], want["effect"], want["bright"]))
+
 def main():
     a = sys.argv[1:]
     match a[:1]:
@@ -127,5 +171,6 @@ def main():
         case ["snapshots"]: cmd_snapshots()
         case ["rollback"]: cmd_rollback(a[1:])
         case ["power"]: cmd_power(a[1:])
+        case ["light"]: cmd_light(a[1:])
         case _: print(HELP, end="")
 if __name__ == "__main__": main()

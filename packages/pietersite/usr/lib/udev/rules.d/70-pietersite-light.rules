@@ -1,0 +1,2 @@
+# Set the joystick light when the controller shows up, and let people change it.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="go_s:rgb:joystick_rings", RUN+="/usr/bin/pietersite light --restore"

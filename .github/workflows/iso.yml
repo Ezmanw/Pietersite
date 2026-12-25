@@ -35,6 +35,7 @@ jobs:
         run: |
           shellcheck -e SC2016 -s bash build/*.sh $(find packages/pietersite/usr/libexec -type f)
           tests/session.sh
+          python3 tests/light.py
           python3 -m py_compile packages/pietersite/usr/bin/pietersite packages/pietersite-installer/usr/bin/pietersite-install packages/pietersite-installer/usr/lib/pietersite-installer/app
           find packages -name __pycache__ -exec rm -rf {} +
       - name: Base system

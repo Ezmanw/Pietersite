@@ -43,7 +43,7 @@ Architecture: amd64
 Maintainer: Pietersite developers <noreply@pietersite.invalid>
 Section: utils
 Priority: optional
-Depends: libc6, libgcc-s1, libudev1, libevdev2, polkitd
+Depends: acl, libc6, libgcc-s1, libudev1, libevdev2, polkitd
 Homepage: https://github.com/ShadowBlip/InputPlumber
 Description: Input router for gaming handhelds
  Combines a handheld's controls into one virtual controller.
