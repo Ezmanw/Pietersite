@@ -49,7 +49,7 @@ Your own files in `/home` are never rolled back.
 | Graphics, Wi-Fi, Bluetooth | Drivers and firmware are Debian's own |
 | Controls | Steam sees them as its own Legion Go S controller: back buttons Y1 and Y2 are L4 and R4, the Legion button is the Steam button, plus gyro and touchpad |
 | Joystick light | `pietersite light orange`, `breathe`, `#ff5500`, `40%` or `off`. Needs Secure Boot off |
-| Power limit | `pietersite power 15`. Needs Secure Boot off. Steam's own slider doesn't work yet |
+| Power limit | Steam's own slider, through Valve's SteamOS Manager, or `pietersite power 15`. Needs Secure Boot off |
 | Updates | `sudo apt update && sudo apt full-upgrade`, or Discover. Not from Steam yet |
 
 Debian leaves the Legion drivers out of its kernel, so `pietersite-legion-dkms` builds them
@@ -74,6 +74,8 @@ sudo -E build/20-image.sh    # our packages and the ISO
 | `packages/pietersite-legion-dkms` | Legion Go and Go S drivers (GPL, from Linux) |
 | `art` | the stone, logo and sounds |
 | `tests` | installs the ISO in a VM, and tries the controls on a pretend Go S |
+
+Some tuning comes from SteamOS and Bazzite; each file says which.
 
 Steam isn't included; it is downloaded from Valve on the first start.
 Pietersite isn't connected to Valve, Lenovo or Debian.
