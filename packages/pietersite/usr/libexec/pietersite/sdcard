@@ -1,0 +1,27 @@
+#!/bin/bash
+# Mount an SD card for whoever logs in by themselves, then tell Steam about it.
+dev=$1
+user=$(sed -n 's/^User=//p' /etc/sddm.conf.d/pietersite.conf 2>/dev/null | head -1)
+id "$user" >/dev/null 2>&1 || exit 0
+node=/dev/$dev
+where() { findmnt -rnfo TARGET --source "$node" | head -1; }
+# The installer may have put the whole system on a card.
+[ -z "$(where)" ] || exit 0
+for _ in 1 2 3 4 5; do
+  busctl call org.freedesktop.UDisks2 "/org/freedesktop/UDisks2/block_devices/$dev" org.freedesktop.UDisks2.Filesystem \
+    Mount 'a{sv}' 2 as-user s "$user" auth.no_user_interaction b true && break
+  sleep 1
+done
+path=$(printf '%b' "$(where)"); [ -n "$path" ] || exit 1
+echo "$node is at $path"
+
+# Steam only listens once it is running. It remembers the folder after that.
+home=$(getent passwd "$user" | cut -d: -f6)
+[ -d "$path/steamapps" ] || [ -d "$path/SteamLibrary" ] || exit 0
+for _ in $(seq 120); do
+  if [ -p "$home/.steam/steam.pipe" ] && pgrep -u "$user" -x steamwebhelper >/dev/null; then
+    sleep 5; link=$(python3 -c 'import sys, urllib.parse as u; print(u.quote(sys.argv[1], safe=""))' "$path")
+    exec runuser -u "$user" -- env HOME="$home" /usr/games/steam "steam://addlibraryfolder/$link"
+  fi
+  sleep 5
+done

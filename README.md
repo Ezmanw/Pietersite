@@ -48,6 +48,7 @@ Your own files in `/home` are never rolled back.
 |---|---|
 | Graphics, Wi-Fi, Bluetooth | Drivers and firmware are Debian's own |
 | Controls | Steam sees them as its own Legion Go S controller: back buttons Y1 and Y2 are L4 and R4, the Legion button is the Steam button, plus gyro and touchpad |
+| SD cards | Mounted when you put them in. If there is a Steam library on one, Steam is told about it |
 | Joystick light | `pietersite light orange`, `breathe`, `#ff5500`, `40%` or `off`. Needs Secure Boot off |
 | Power limit | Steam's own slider, through Valve's SteamOS Manager, or `pietersite power 15`. Needs Secure Boot off |
 | Updates | `sudo apt update && sudo apt full-upgrade`, or Discover. Not from Steam yet |

@@ -16,6 +16,8 @@ rm -rf "$WORK/ipup" "$WORK/ipwk"; mkdir -p "$WORK/ipup" "$WORK/ipwk" "$R"
 if [ ! -d "$src/.git" ]; then git init -q "$src"; fi
 git -C "$src" fetch -q --depth 1 https://github.com/ShadowBlip/InputPlumber "$COMMIT"
 git -C "$src" checkout -qf FETCH_HEAD
+# A controller that appeared just as InputPlumber started was missed for good.
+git -C "$src" apply "$(cd "$(dirname "$0")" && pwd)/patches/inputplumber-listen-first.patch"
 # Fetch the Rust dependencies out here, where git and certificates are set up. Cargo.lock pins them all.
 (cd "$src" && mkdir -p .cargo && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo vendor --locked vendor >.cargo/config.toml 2>/dev/null)
 
@@ -38,7 +40,7 @@ printf '[Service]\nExecCondition=/usr/bin/systemctl is-active -q inputplumber.se
 ln -sf ../inputplumber-suspend.service "$p/usr/lib/systemd/system/sleep.target.wants/inputplumber-suspend.service"
 cat >"$p/DEBIAN/control" <<C
 Package: inputplumber
-Version: $VERSION-1pietersite1
+Version: $VERSION-1pietersite2
 Architecture: amd64
 Maintainer: Pietersite developers <noreply@pietersite.invalid>
 Section: utils

@@ -22,6 +22,15 @@ class Bridge(QObject):
     @Slot()
     def hush(self): self.sound.hush("hold"); self.rumble.hush("hold")
 
+    @Slot(result=str)
+    def battery(self):
+        """Percent and whether it is plugged in, or nothing on a machine without a battery."""
+        if DEMO: return json.dumps(dict(left=54, charging=False))
+        for d in Path("/sys/class/power_supply").glob("BAT*"):
+            try: return json.dumps(dict(left=int((d / "capacity").read_text()), charging=(d / "status").read_text().strip() not in ("Discharging", "Unknown")))
+            except (OSError, ValueError): pass
+        return ""
+
     @Slot()
     def findDisks(self):
         def go():

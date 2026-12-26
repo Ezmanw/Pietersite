@@ -1,0 +1,10 @@
+[Unit]
+Description=Mount SD card %i
+# Not on the USB stick, where the card may be what someone installs to
+ConditionPathExists=!/run/live
+BindsTo=dev-%i.device
+After=dev-%i.device udisks2.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/pietersite/sdcard %i

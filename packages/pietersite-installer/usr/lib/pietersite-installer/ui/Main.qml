@@ -25,6 +25,9 @@ Item {
         function onFailed(s) { win.play("error"); pong.mode = "off"; win.trouble = s; win.page = "failed" }
         function onFinished() { win.play("done"); win.done = 1; win.page = "end" } }
 
+    property var battery: null           // {left, charging}
+    readonly property bool lowBattery: !!battery && !battery.charging && battery.left < 25
+    Timer { interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { const b = bridge.battery(); win.battery = b ? JSON.parse(b) : null } }
     property bool aDown: false; property bool bDown: false
     function play(n, k) { bridge.play(n, k === undefined ? 1 : k) }
     Keys.onPressed: e => {
@@ -83,6 +86,11 @@ Item {
                 id: body; x: slab.margin; y: 96; width: slab.textW; height: ui.height - 96 - 130
                 sourceComponent: ({ start: pStart, wifi: pWifi, wifipass: pWifiPass, joining: pJoining, disk: pDisk, name: pName, password: pPassword,
                     area: pArea, city: pCity, confirm: pConfirm, failed: pFailed })[win.page] || null
+            }
+            Text {
+                visible: !!win.battery; anchors { right: parent.right; rightMargin: slab.height * slab.lean + 40; bottom: parent.bottom; bottomMargin: 60 }
+                text: win.battery ? "Battery " + win.battery.left + "%" + (win.battery.charging ? ", plugged in" : "") : ""
+                color: win.lowBattery ? "#ff7a45" : ui.quiet; font { family: ui.face; pixelSize: 29 }
             }
             Row {
                 x: slab.margin; anchors.bottom: parent.bottom; anchors.bottomMargin: 48; spacing: 44
@@ -195,14 +203,15 @@ Item {
         function key(k) { return false }
         property bool armed: false          // the press that opened this page doesn't count
         property bool touch: false
-        readonly property bool holding: (armed && win.aDown) || touch
+        readonly property bool holding: ((armed && win.aDown) || touch) && !win.lowBattery
         Component.onCompleted: armed = !win.aDown
         Connections { target: win; function onADownChanged() { if (!win.aDown) armed = true } }
         Head { id: ch; title: "Erase this drive?"
                sub: win.diskName(win.disk) + ", " + win.gb(win.disk.size) + (win.disk.model && win.disk.kind === "internal" ? " (" + win.disk.model + ")" : "") }
         Text { id: warn; y: ch.height + 44; width: slab.textW; wrapMode: Text.Wrap; color: ui.ink; lineHeight: 1.2; font { family: ui.face; pixelSize: 36 }
-               text: win.disk.windows ? "Windows and everything else on this drive will be gone for good, including saves that aren't in the cloud."
-                                      : "Everything on this drive will be gone for good." }
+               text: (win.lowBattery ? "The battery is at " + win.battery.left + "%. Charge it to 25% or plug it in first, so it can't run out half way.\n\n" : "")
+                     + (win.disk.windows ? "Windows and everything else on this drive will be gone for good, including saves that aren't in the cloud."
+                                         : "Everything on this drive will be gone for good.") }
         Item {
             id: hold; x: -slab.margin; y: warn.y + warn.height + 60; height: 130; width: slab.edgeAt(y + 96)
             property real fill: 0

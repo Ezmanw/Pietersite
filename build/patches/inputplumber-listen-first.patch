@@ -1,0 +1,39 @@
+diff --git a/src/input/manager.rs b/src/input/manager.rs
+index a1d70e6..23c370f 100644
+--- a/src/input/manager.rs
++++ b/src/input/manager.rs
+@@ -326,9 +326,16 @@ impl Manager {
+         log::debug!("Starting input manager task...");
+ 
+         self.listen_on_dbus();
++
++        // Start listening for new devices before looking for existing ones. The
++        // other way around, a device that shows up in between is never seen.
++        let (listening_tx, listening_rx) = tokio::sync::oneshot::channel();
+         let _ = tokio::join!(
+-            Self::discover_all_devices(&cmd_tx_all_devices),
+-            Self::watch_udev_devices(self.tx.clone()),
++            async {
++                let _ = listening_rx.await;
++                Self::discover_all_devices(&cmd_tx_all_devices).await
++            },
++            Self::watch_udev_devices(self.tx.clone(), listening_tx),
+             self.events_loop()
+         );
+ 
+@@ -1796,6 +1803,7 @@ impl Manager {
+     /// Watch for udev add/remove events for monitored subsystems.
+     fn watch_udev_devices(
+         cmd_tx: mpsc::Sender<ManagerCommand>,
++        listening: tokio::sync::oneshot::Sender<()>,
+     ) -> tokio::task::JoinHandle<Result<(), Box<dyn Error + std::marker::Send + Sync>>> {
+         task::spawn_blocking(move || {
+             let mut monitor = MonitorBuilder::new()?
+@@ -1808,6 +1816,7 @@ impl Manager {
+             let mut events = Events::with_capacity(1024);
+             poll.registry()
+                 .register(&mut monitor, Token(0), Interest::READABLE)?;
++            let _ = listening.send(());
+ 
+             loop {
+                 if poll.poll(&mut events, None).is_err() {

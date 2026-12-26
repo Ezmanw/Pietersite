@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive a test VM.   vm.py start DIR [--iso FILE] [--secure]  |  shot DIR out.png  |  keys DIR down ret a:text  |  stop DIR"""
+"""Drive a test VM.   vm.py start DIR [--iso FILE] [--sd FILE] [--secure]  |  shot DIR out.png  |  keys DIR down ret a:text  |  stop DIR"""
 import json, os, socket, subprocess, sys, time
 from pathlib import Path
 
@@ -31,6 +31,7 @@ def start(d, args):
          "-nic", "user,model=virtio-net-pci", "-device", "virtio-rng-pci", "-audiodev", f"wav,id=a,path={d}/audio.wav", "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=a",
          "-display", "none", "-serial", f"file:{d}/serial.log", "-qmp", f"unix:{d}/qmp,server,nowait", "-daemonize"]
     if "--iso" in args: c += ["-drive", f"file={args[args.index('--iso')+1]},if=none,id=u,format=raw,readonly=on", "-device", "usb-storage,drive=u,bootindex=1"]
+    if "--sd" in args: c += ["-device", "sdhci-pci", "-drive", f"file={args[args.index('--sd')+1]},if=none,id=sd,format=raw", "-device", "sd-card,drive=sd"]
     subprocess.run(list(map(str, c)), check=True)
 
 NAMES = {" ": "spc", ".": "dot", "-": "minus", "/": "slash", "=": "equal", ";": "semicolon", ",": "comma", "'": "apostrophe"}

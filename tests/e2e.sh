@@ -34,10 +34,17 @@ v keys "$vm" esc wait:1
 until_orange 20 1090 "the end of the install" 600; sleep 2; shot 13-done
 v keys "$vm" ret; sleep 6; v stop "$vm"            # pull the stick out
 mv "$vm/serial.log" "$out/serial-install.log" 2>/dev/null || true
-sleep 2; v start "$vm" ${SECURE:+--secure}
+# An SD card with a Steam library on it, as another handheld would have left it.
+mkdir -p "$vm/games/steamapps"; truncate -s 257M "$vm/sd.img"; mke2fs -q -t ext4 -L GAMES -d "$vm/games" -E offset=1048576 "$vm/sd.img" 255M
+echo 'start=2048, type=83' | sfdisk -q "$vm/sd.img"; truncate -s 512M "$vm/sd.img"
+sleep 2; v start "$vm" --sd "$vm/sd.img" ${SECURE:+--secure}
 sleep 9; shot 14-first-boot
 sleep 100; shot 15-desktop
 v keys "$vm" meta_l wait:4; shot 16-menu
+v keys "$vm" esc wait:1 ctrl+alt+t wait:7 "a:test -d /run/media/sam/GAMES/steamapps && echo SDCARD-WORKS | sudo tee /dev/ttyS0" ret wait:3 a:hunter22 ret wait:3; shot 16b-sdcard
+grep -aq SDCARD-WORKS "$vm/serial.log" || { echo "The SD card wasn't mounted"; exit 1; }
+echo "SD card works."
+v keys "$vm" alt+f4 wait:2
 v keys "$vm" esc wait:1 ctrl+alt+t wait:7 a:fastfetch ret wait:5; shot 17-terminal
 v keys "$vm" "a:sudo pietersite snapshot First try" ret wait:2 a:hunter22 ret wait:4 "a:sudo pietersite snapshots" ret wait:3 \
   "a:sudo apt-get update -qq && sudo apt-get install -y cowsay && /usr/games/cowsay apt works" ret wait:60; shot 18-apt

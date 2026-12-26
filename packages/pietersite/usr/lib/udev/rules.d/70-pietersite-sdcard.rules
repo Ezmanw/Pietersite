@@ -1,0 +1,2 @@
+# Mount SD cards when they go in, so Steam can use them in Game Mode too.
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]p[0-9]*", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="pietersite-sdcard@%k.service"
