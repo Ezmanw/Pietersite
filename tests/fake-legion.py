@@ -33,7 +33,7 @@ def plug_in():
         (c / name).symlink_to(f)
     (g / "UDC").write_text(os.listdir("/sys/class/udc")[0]); time.sleep(2)
 
-state = {"pad": bytearray(32), "gyro": (0, 0, 0)}
+state = {"pad": bytearray(32), "gyro": (0, 0, 0), "touch": (0, 0, 0)}      # touch: finger down, x, y
 def send(i, make):
     fd = os.open(f"/dev/hidg{NODE[i]}", os.O_RDWR | os.O_NONBLOCK)
     while True:
@@ -60,6 +60,8 @@ def main():
     plug_in()
     threading.Thread(target=send, args=(6, lambda: bytes(state["pad"])), daemon=True).start()
     threading.Thread(target=send, args=(5, lambda: struct.pack("<BBBhhh", 2, 0, 0, *state["gyro"])), daemon=True).start()
+    # In "absolute" mode, which udev asks the real one for: report 0x31, finger down, x, y, time, count, click
+    threading.Thread(target=send, args=(2, lambda: struct.pack("<BBHHHBB", 0x31, 3 if state["touch"][0] else 0, *state["touch"][1:], 0, state["touch"][0], 0)), daemon=True).start()
     for _ in range(90):
         node = deck_node()
         if node: break
@@ -80,6 +82,10 @@ def main():
     for n, axis in enumerate("xyz"):
         v = [0, 0, 0]; v[n] = 900; state["gyro"] = tuple(v); time.sleep(1); moved = gyro(); state["gyro"] = (0, 0, 0); time.sleep(.5)
         ok = max(map(abs, moved)) > 200 and max(map(abs, still)) < 50; bad += not ok; print(("ok  " if ok else "FAIL"), f"gyro {axis}: {still} -> {moved}")
+    where = lambda: (bit(seen.get("last", bytes(64)), 83), struct.unpack_from("<hh", seen.get("last", bytes(64)), 20))
+    before = where(); state["touch"] = (1, 60, 60); time.sleep(.6); a = where(); state["touch"] = (1, 340, 340); time.sleep(.6); b = where(); state["touch"] = (0, 340, 340); time.sleep(.6); after = where()
+    ok = not before[0] and a[0] and b[0] and not after[0] and abs(b[1][0] - a[1][0]) > 5000 and abs(b[1][1] - a[1][1]) > 5000; bad += not ok
+    print(("ok  " if ok else "FAIL"), "trackpad -> right trackpad:", a, "->", b, "" if ok else (before, after))
     # Games must not see the original as well, or every press counts twice.
     real = ["/dev/" + os.path.basename(h) for h in glob.glob("/sys/class/hidraw/*") if "1A86" in Path(h, "device/uevent").read_text().upper()]
     ok = len(real) == 3 and all(os.stat(d).st_mode & 0o777 == 0 for d in real); bad += not ok
