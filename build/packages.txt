@@ -2,6 +2,7 @@
 linux-image-amd64
 linux-headers-amd64
 initramfs-tools
+cpio
 zstd
 live-boot
 grub-efi-amd64-bin

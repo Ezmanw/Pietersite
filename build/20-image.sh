@@ -71,7 +71,8 @@ mkdir -p "$R/etc/flatpak/remotes.d"
 curl -fsS -o "$R/etc/flatpak/remotes.d/flathub.flatpakrepo" https://flathub.org/repo/flathub.flatpakrepo
 in_r systemctl enable NetworkManager bluetooth sddm systemd-timesyncd >/dev/null 2>&1
 echo pietersite-usb >"$R/etc/hostname"
-in_r update-initramfs -u -k all
+in_r update-initramfs -u -k all 2>&1 | tee "$WORK/initramfs.log"
+if grep -q '^E:' "$WORK/initramfs.log"; then echo "The start-up image is incomplete"; exit 1; fi
 # Things that must be different on every machine. The DKMS key above all: it is
 # a private signing key, and this image is public.
 rm -f "$R"/var/lib/dkms/mok.* "$R"/etc/ssh/ssh_host_* "$R/var/lib/systemd/random-seed" "$R/var/lib/dbus/machine-id"
