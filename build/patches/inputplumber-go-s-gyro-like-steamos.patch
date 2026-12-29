@@ -1,0 +1,15 @@
+diff --git a/src/drivers/legion_go_s/imu_driver.rs b/src/drivers/legion_go_s/imu_driver.rs
+index d8081fa..3ba258e 100644
+--- a/src/drivers/legion_go_s/imu_driver.rs
++++ b/src/drivers/legion_go_s/imu_driver.rs
+@@ -184,7 +184,9 @@ impl IMUDriver {
+     fn get_axes_corrected(state: InertialDataReport) -> InertialInput {
+         InertialInput {
+             x: -state.x.to_primitive(),
+-            y: -state.y.to_primitive(),
++            // The Steam Deck targets negate this one again. SteamOS (InputPlumber
++            // 0.78) sends Steam all three negated, so leave it as it comes.
++            y: state.y.to_primitive(),
+             z: -state.z.to_primitive(),
+         }
+     }

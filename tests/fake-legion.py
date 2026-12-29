@@ -81,7 +81,8 @@ def main():
     still = gyro()
     for n, axis in enumerate("xyz"):
         v = [0, 0, 0]; v[n] = 900; state["gyro"] = tuple(v); time.sleep(1); moved = gyro(); state["gyro"] = (0, 0, 0); time.sleep(.5)
-        ok = max(map(abs, moved)) > 200 and max(map(abs, still)) < 50; bad += not ok; print(("ok  " if ok else "FAIL"), f"gyro {axis}: {still} -> {moved}")
+        want = [0, 0, 0]; want[n] = -1475      # all three negated, as SteamOS sends them for a Go S
+        ok = all(abs(m - w) < 10 for m, w in zip(moved, want)) and max(map(abs, still)) < 50; bad += not ok; print(("ok  " if ok else "FAIL"), f"gyro {axis}: {still} -> {moved}")
     where = lambda: (bit(seen.get("last", bytes(64)), 83), struct.unpack_from("<hh", seen.get("last", bytes(64)), 20))
     before = where(); state["touch"] = (1, 60, 60); time.sleep(.6); a = where(); state["touch"] = (1, 340, 340); time.sleep(.6); b = where(); state["touch"] = (0, 340, 340); time.sleep(.6); after = where()
     ok = not before[0] and a[0] and b[0] and not after[0] and abs(b[1][0] - a[1][0]) > 5000 and abs(b[1][1] - a[1][1]) > 5000; bad += not ok
