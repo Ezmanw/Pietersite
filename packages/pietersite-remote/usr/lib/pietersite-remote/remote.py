@@ -18,7 +18,7 @@ TODO = RUN / "handover"                                # left by the sleep loop:
 ALARM = ROOT / "sys/class/rtc/rtc0/wakealarm"
 SLEEP = os.environ.get("PR_SLEEP", "/usr/lib/systemd/systemd-sleep suspend").split()
 CEF = os.environ.get("PR_CEF", "http://127.0.0.1:8080")
-DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, every=10, charging=5, quiet=[23, 8], battery=30, last="all", sent="")
+DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, wake=True, every=10, charging=5, quiet=[23, 8], battery=30, last="all", sent="")
 MAX_AGE = 2 * 86400
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -119,7 +119,7 @@ def quiet_until(s, at):
 def report(s=None):
     s = s or load(); pct, ac = battery()
     jobs = [{k: j[k] for k in ("id", "kind", "app", "name", "state", "note", "pct")} for j in s["jobs"]][-15:]
-    return post(s, dict(type="state", at=int(time.time()), battery=pct, plugged=ac, every=gap(s), quiet=s["quiet"], min=s["battery"], jobs=jobs))
+    return post(s, dict(type="state", at=int(time.time()), battery=pct, plugged=ac, wake=s["wake"], every=gap(s), quiet=s["quiet"], min=s["battery"], jobs=jobs))
 
 # ---- Steam
 class Steam:
@@ -332,6 +332,28 @@ def network(on):
     """NetworkManager thinks we sleep until systemd says otherwise. This is the call systemd's signal makes it do."""
     sh("busctl", "call", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Sleep", "b", "false" if on else "true", timeout=10)
 
+def wifi_off(limit=15):
+    """Tell NetworkManager to sleep, and wait until Wi-Fi is really down. Sleeping with it still
+    connected may be what froze a Legion Go S once. False if it stays up."""
+    network(False); end = time.monotonic() + limit
+    while time.monotonic() < end:
+        if all((d.parent / "operstate").read_text().strip() == "down" for d in (ROOT / "sys/class/net").glob("*/wireless")): return True
+        time.sleep(.3)
+    return False
+
+# A note that we're asleep. If the next start finds it, the handheld never woke up properly.
+NIGHT = STATE / "asleep"
+def boot(): return (ROOT / "proc/sys/kernel/random/boot_id").read_text().strip()
+def after_a_freeze():
+    """Stop waking ourselves if we didn't survive it last time, unless the battery simply ran out."""
+    try: was, pct = NIGHT.read_text().split()
+    except (OSError, ValueError): return
+    if was == boot(): return
+    NIGHT.unlink()
+    if int(pct) > 10:
+        log("the handheld didn't come back from sleep; no longer waking it")
+        with saved() as s: s["wake"] = False
+
 def check_mail(pressed, limit):
     """Look for installs. None when someone picked the handheld up, False when we couldn't get through."""
     end = time.monotonic() + limit
@@ -363,7 +385,7 @@ def sleep_loop():
     the daemon takes over). Whatever goes wrong here, it must end asleep or awake
     like a normal suspend would."""
     s = load(); fell = 0
-    if not (s["on"] and s["topic"] and ALARM.exists()): return subprocess.run(SLEEP).returncode
+    if not (s["on"] and s["wake"] and s["topic"] and ALARM.exists()): return subprocess.run(SLEEP).returncode
     RUN.mkdir(parents=True, exist_ok=True)
     lock = open(RUN / "sleeping", "w"); fcntl.flock(lock, fcntl.LOCK_EX)
     again = DARK.exists(); TODO.unlink(missing_ok=True)       # again: the daemon sent us back to sleep
@@ -381,6 +403,7 @@ def sleep_loop():
             due = time.time() + (soon or gap(s) * 60); soon = 0
             due = quiet_until(s, due) or due
             ALARM.write_text("0"); ALARM.write_text(str(int(due)))
+            with open(NIGHT, "w") as f: f.write(f"{boot()} {battery()[0]}"); f.flush(); os.fsync(f.fileno())
             go_dark()                              # before sleeping, so a check doesn't flash the screen
             rc = subprocess.run(SLEEP, env=env).returncode
             if rc: ours = False; return rc
@@ -399,7 +422,8 @@ def sleep_loop():
             if got and any(j["state"] == "waiting" and not j["note"] for j in load()["jobs"]):
                 # The phone asked for something we can't start yet: say why, once.
                 work_notes()
-            s = load(); network(False)
+            s = load()
+            if not wifi_off(): log("Wi-Fi stays on; staying awake instead"); ours = False; return 0
             if keys.pressed(power_only=True): ours = False; return 0
             keys.hold(False)
             if fell >= 6: s["every"] = max(s["every"], 60)      # no Wi-Fi here; don't waste the battery
@@ -407,7 +431,7 @@ def sleep_loop():
     finally:
         if not ours: light_up()
         if keys: keys.close()
-        lock.close()
+        lock.close(); NIGHT.unlink(missing_ok=True)
         if frozen: sh("systemctl", "thaw", "user.slice", timeout=30)
 
 def work_notes():
@@ -438,7 +462,7 @@ class Daemon:
                         if e.get("event") == "message": self.asks |= set(take([e])); self.wake.set()
             except (OSError, ValueError) as e: log("mailbox:", e); time.sleep(pause); pause = min(pause * 2, 60)
     def run(self):
-        RUN.mkdir(parents=True, exist_ok=True)
+        RUN.mkdir(parents=True, exist_ok=True); after_a_freeze()
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.answer, daemon=True).start()
         while True:
@@ -524,12 +548,13 @@ def main(a):
         if a[1:] != ["off"] and not (m and int(m[1]) < 24 and int(m[2]) < 24): sys.exit("Give two hours like 23-8, or: quiet off")
         with saved() as s: s["quiet"] = [int(m[1]), int(m[2])] if m else None
     elif cmd in ("on", "off"):
-        with saved() as s: s["on"] = cmd == "on"
+        with saved() as s: s["on"] = cmd == "on"; s["wake"] = s["wake"] or s["on"]
     elif cmd == "unpair":
         with saved() as s: s.update(topic="", key="", jobs=[], seen=[], last="all")
     s = load()
     if not s["topic"]: print("Not paired with a phone. Run: pietersite-remote pair"); return 0
     print(f"{'On' if s['on'] else 'Off'}. While asleep it checks every {s['every']} minutes ({min(s['every'], s['charging'])} on the charger). It needs {s['battery']}% battery or a charger to install.")
-    if s["quiet"]: print(f"It never wakes itself between {s['quiet'][0]}:00 and {s['quiet'][1]}:00.")
+    if not s["wake"]: print("It stopped waking itself, because the last time it didn't come back from sleep. To try again: pietersite-remote on")
+    elif s["quiet"]: print(f"It never wakes itself between {s['quiet'][0]}:00 and {s['quiet'][1]}:00.")
     for j in s["jobs"]: print(f"  {j['name']}: {j['state']}{' %d%%' % j['pct'] if j['state'] == 'downloading' else ''}{'. ' + j['note'] if j['note'] else ''}")
     return 0

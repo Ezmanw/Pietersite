@@ -5,9 +5,9 @@ import asyncio, json, os, subprocess, sys, tempfile, threading, time, urllib.req
 from pathlib import Path
 repo = Path(__file__).resolve().parent.parent
 T = Path(tempfile.mkdtemp()); M = T / "m"; HOME = T / "home"; NT = "http://127.0.0.1:18090"
-for d in ("sys/class/rtc/rtc0", "sys/class/power_supply/BAT0", "sys/class/power_supply/ACAD", "sys/class/backlight/amdgpu_bl0", "proc/77", "sys/firmware/acpi", "sys/devices/system/cpu/cpufreq", "run/pietersite-remote", "bin"): (M / d).mkdir(parents=True)
+for d in ("sys/class/rtc/rtc0", "sys/class/power_supply/BAT0", "sys/class/power_supply/ACAD", "sys/class/backlight/amdgpu_bl0", "proc/77", "sys/firmware/acpi", "sys/devices/system/cpu/cpufreq", "run/pietersite-remote", "bin", "sys/class/net/wlp1s0/wireless", "proc/sys/kernel/random"): (M / d).mkdir(parents=True)
 bl = M / "sys/class/backlight/amdgpu_bl0"; bat = M / "sys/class/power_supply/BAT0/capacity"; ac = M / "sys/class/power_supply/ACAD/online"
-for f, v in ((bl / "brightness", "120"), (bl / "bl_power", "0"), (bl / "max_brightness", "255"), (bat, "81"), (ac, "0"), (M / "sys/firmware/acpi/platform_profile", "balanced"), (M / "sys/firmware/acpi/platform_profile_choices", "low-power balanced performance"), (M / "sys/devices/system/cpu/cpufreq/boost", "1"), (M / "sys/class/rtc/rtc0/wakealarm", ""), (M / "proc/77/cmdline", "x")): f.write_text(v)
+for f, v in ((bl / "brightness", "120"), (bl / "bl_power", "0"), (bl / "max_brightness", "255"), (bat, "81"), (ac, "0"), (M / "sys/firmware/acpi/platform_profile", "balanced"), (M / "sys/firmware/acpi/platform_profile_choices", "low-power balanced performance"), (M / "sys/devices/system/cpu/cpufreq/boost", "1"), (M / "sys/class/rtc/rtc0/wakealarm", ""), (M / "sys/class/net/wlp1s0/operstate", "down"), (M / "proc/sys/kernel/random/boot_id", "boot-1"), (M / "proc/77/cmdline", "x")): f.write_text(v)
 apps = HOME / ".steam/steam/steamapps"; apps.mkdir(parents=True)
 # Sleep: jump to the alarm, or stop short of it as if someone pressed the power button. Notes the brightness it slept with.
 (M / "bin/sleep.py").write_text(f"""
@@ -108,6 +108,11 @@ def main():
     rc, naps = nap("alarm", "alarm", "person")
     ok("programs are frozen once and thawed at the end", calls().count("freeze user.slice") == 1 and calls().strip().endswith("thaw user.slice"))
     ok("Wi-Fi is turned on for a check and off again", calls().count("Sleep b false") == 2 == calls().count("Sleep b true"))
+    net = M / "sys/class/net/wlp1s0/operstate"; net.write_text("up"); off = R.wifi_off; R.wifi_off = lambda: off(.5)
+    rc, naps = nap("alarm", "person"); ok("it never sleeps again with Wi-Fi still on", naps == ["alarm:0"] and bright() == "120"); net.write_text("down")
+    ok("no freeze is noted after a normal wake", not R.NIGHT.exists()); R.NIGHT.write_text("boot-0 5"); R.after_a_freeze(); ok("an empty battery isn't a freeze", R.load()["wake"])
+    R.NIGHT.write_text("boot-0 81"); R.after_a_freeze(); rc, naps = nap("person"); ok("after a freeze it no longer wakes itself", not R.load()["wake"] and naps == ["person:120"])
+    with R.saved() as s: s["wake"] = True
     rc, naps = nap("fail"); ok("a failed sleep is reported and the screen comes back", rc == 1 and bright() == "120" and "thaw" in calls())
 
     send(do="install", kind="steam", app="1145360", name="Hades")
