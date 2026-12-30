@@ -18,7 +18,7 @@ TODO = RUN / "handover"                                # left by the sleep loop:
 ALARM = ROOT / "sys/class/rtc/rtc0/wakealarm"
 SLEEP = os.environ.get("PR_SLEEP", "/usr/lib/systemd/systemd-sleep suspend").split()
 CEF = os.environ.get("PR_CEF", "http://127.0.0.1:8080")
-DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, wake=True, every=10, charging=5, quiet=[23, 8], battery=30, last="all", sent="")
+DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, wake=False, froze=False, every=10, charging=5, quiet=[23, 8], battery=30, last="all", sent="")
 MAX_AGE = 2 * 86400
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -352,7 +352,7 @@ def after_a_freeze():
     NIGHT.unlink()
     if int(pct) > 10:
         log("the handheld didn't come back from sleep; no longer waking it")
-        with saved() as s: s["wake"] = False
+        with saved() as s: s.update(wake=False, froze=True)
 
 def check_mail(pressed, limit):
     """Look for installs. None when someone picked the handheld up, False when we couldn't get through."""
@@ -511,6 +511,7 @@ class Daemon:
 HELP = """\
   pietersite-remote pair         show the code to scan with the phone app
   pietersite-remote status       what is set, and what is being installed
+  pietersite-remote wake on      also wake up now and then while asleep, to look for installs. Off at first
   pietersite-remote every 10     minutes between checks while asleep on battery (3 to 240)
   pietersite-remote quiet 23-8   hours when it never wakes itself, or: quiet off
   pietersite-remote battery 30   don't install below this charge unless plugged in
@@ -534,7 +535,7 @@ def pair():
 
 def main(a):
     cmd = a[0] if a else ""
-    if cmd not in ("pair", "status", "every", "quiet", "battery", "on", "off", "unpair", "daemon", "sleep"): print(HELP, end=""); return 0
+    if cmd not in ("pair", "status", "wake", "every", "quiet", "battery", "on", "off", "unpair", "daemon", "sleep"): print(HELP, end=""); return 0
     if os.geteuid() and ROOT == Path("/"): os.execvp("sudo", ["sudo", "/usr/bin/pietersite-remote", *a])
     if cmd == "sleep": return sleep_loop()
     if cmd == "daemon": signal.signal(signal.SIGTERM, lambda *_: (light_up(), os._exit(0))); return Daemon().run()
@@ -548,13 +549,18 @@ def main(a):
         if a[1:] != ["off"] and not (m and int(m[1]) < 24 and int(m[2]) < 24): sys.exit("Give two hours like 23-8, or: quiet off")
         with saved() as s: s["quiet"] = [int(m[1]), int(m[2])] if m else None
     elif cmd in ("on", "off"):
-        with saved() as s: s["on"] = cmd == "on"; s["wake"] = s["wake"] or s["on"]
+        with saved() as s: s["on"] = cmd == "on"
+    elif cmd == "wake":
+        if a[1:] not in (["on"], ["off"]): sys.exit("Say on or off: pietersite-remote wake on")
+        with saved() as s: s.update(wake=a[1] == "on", froze=False)
     elif cmd == "unpair":
         with saved() as s: s.update(topic="", key="", jobs=[], seen=[], last="all")
     s = load()
     if not s["topic"]: print("Not paired with a phone. Run: pietersite-remote pair"); return 0
-    print(f"{'On' if s['on'] else 'Off'}. While asleep it checks every {s['every']} minutes ({min(s['every'], s['charging'])} on the charger). It needs {s['battery']}% battery or a charger to install.")
-    if not s["wake"]: print("It stopped waking itself, because the last time it didn't come back from sleep. To try again: pietersite-remote on")
-    elif s["quiet"]: print(f"It never wakes itself between {s['quiet'][0]}:00 and {s['quiet'][1]}:00.")
+    print(f"{'On' if s['on'] else 'Off'}. It needs {s['battery']}% battery or a charger to install.")
+    if s["froze"]: print("It stopped waking itself, because the last time it didn't come back from sleep. To try again: pietersite-remote wake on")
+    elif not s["wake"]: print("It doesn't wake itself to look for installs. To let it: pietersite-remote wake on")
+    else: print(f"While asleep it looks every {s['every']} minutes, {min(s['every'], s['charging'])} on the charger.")
+    if s["wake"] and s["quiet"]: print(f"It never wakes itself between {s['quiet'][0]}:00 and {s['quiet'][1]}:00.")
     for j in s["jobs"]: print(f"  {j['name']}: {j['state']}{' %d%%' % j['pct'] if j['state'] == 'downloading' else ''}{'. ' + j['note'] if j['note'] else ''}")
     return 0

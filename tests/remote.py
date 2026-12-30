@@ -92,6 +92,8 @@ def main():
     ok("the mailbox server starts", until(lambda: not subprocess.run(["curl", "-sf", NT + "/v1/health"], stdout=subprocess.DEVNULL).returncode))
     rc, naps = nap("person"); ok("without a phone, sleep is plain sleep", rc == 0 and naps == ["person:120"] and not calls())
     with R.saved() as s: s.update(server=NT, topic=TOPIC, key=KEY, user="x", quiet=None)
+    rc, naps = nap("person"); ok("it doesn't wake itself until it's told to", naps == ["person:120"])
+    with R.saved() as s: s["wake"] = True
     ok("the state file is private", (R.STATE / "state.json").stat().st_mode & 0o77 == 0)
 
     rc, naps = nap("alarm", "alarm", "person")
