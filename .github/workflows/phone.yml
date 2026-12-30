@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write      # for the draft release at the end
 
 jobs:
   app:
@@ -20,7 +20,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
       - name: Build
-        run: cd phone && gradle --console=plain assembleDebug assembleRelease
+        run: |
+          cd phone && gradle --console=plain assembleDebug assembleRelease 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@v4
         with:
           name: phone-app
@@ -44,3 +46,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: phone-screenshots, path: phone/shots/ }
+      # A draft is only visible to people who can change this repo. The app is unsigned here:
+      # the signing key isn't on GitHub.
+      - name: Keep the result as a draft release
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir "$RUNNER_TEMP/keep"; cp phone/*.log "$RUNNER_TEMP/keep/"
+          cp phone/app/build/outputs/apk/release/*.apk phone/shots/* "$RUNNER_TEMP/keep/" || true
+          gh release create "phone-test-$GITHUB_RUN_NUMBER" --draft --title "Phone app test build $GITHUB_RUN_NUMBER" --notes "Unsigned test build." "$RUNNER_TEMP"/keep/*
