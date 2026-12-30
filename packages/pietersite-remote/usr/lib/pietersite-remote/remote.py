@@ -18,7 +18,7 @@ TODO = RUN / "handover"                                # left by the sleep loop:
 ALARM = ROOT / "sys/class/rtc/rtc0/wakealarm"
 SLEEP = os.environ.get("PR_SLEEP", "/usr/lib/systemd/systemd-sleep suspend").split()
 CEF = os.environ.get("PR_CEF", "http://127.0.0.1:8080")
-DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, every=10, charging=5, battery=30, last="all", sent="")
+DEFAULTS = dict(server="https://ntfy.sh", topic="", key="", user="", on=True, every=10, charging=5, quiet=[23, 8], battery=30, last="all", sent="")
 MAX_AGE = 2 * 86400
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -109,10 +109,17 @@ def gap(s):
     """Minutes until the next look. Looking often costs nothing on the charger."""
     return min(int(s["every"]), int(s["charging"])) if battery()[1] else int(s["every"])
 
+def quiet_until(s, at):
+    """If `at` is in the quiet hours, when they end. Otherwise 0. A fan at night is worse than a late game."""
+    a, b = s["quiet"] or (0, 0); t = time.localtime(at)
+    if a == b or not (a <= t.tm_hour < b if a < b else t.tm_hour >= a or t.tm_hour < b): return 0
+    end = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, b, 0, 0, 0, 0, -1))
+    return end if end > at else time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, b, 0, 0, 0, 0, -1))
+
 def report(s=None):
     s = s or load(); pct, ac = battery()
     jobs = [{k: j[k] for k in ("id", "kind", "app", "name", "state", "note", "pct")} for j in s["jobs"]][-15:]
-    return post(s, dict(type="state", at=int(time.time()), battery=pct, plugged=ac, every=gap(s), min=s["battery"], jobs=jobs))
+    return post(s, dict(type="state", at=int(time.time()), battery=pct, plugged=ac, every=gap(s), quiet=s["quiet"], min=s["battery"], jobs=jobs))
 
 # ---- Steam
 class Steam:
@@ -259,9 +266,20 @@ def send_games(s):
 
 # ---- screen off while we work
 def panels(): return list((ROOT / "sys/class/backlight").glob("*"))
+PROFILE = ROOT / "sys/firmware/acpi/platform_profile"; BOOST = ROOT / "sys/devices/system/cpu/cpufreq/boost"
 def go_dark():
+    """Screen off and as little power as possible, so that the fan stays still."""
     RUN.mkdir(parents=True, exist_ok=True)
-    if not DARK.exists(): DARK.write_text(json.dumps({p.name: (p / "brightness").read_text().strip() for p in panels()}))
+    if not DARK.exists():
+        was = {p.name: (p / "brightness").read_text().strip() for p in panels()}
+        for f in (PROFILE, BOOST):
+            with contextlib.suppress(OSError): was[f.name] = f.read_text().strip()
+        DARK.write_text(json.dumps(was))
+    with contextlib.suppress(OSError): BOOST.write_text("0")
+    with contextlib.suppress(OSError):
+        can = (PROFILE.parent / "platform_profile_choices").read_text().split()
+        low = next((c for c in ("low-power", "quiet") if c in can), None)
+        if low: PROFILE.write_text(low)
     stay_dark()
 def stay_dark():
     for p in panels():
@@ -272,6 +290,9 @@ def light_up():
     if not DARK.exists(): return
     try: was = json.loads(DARK.read_text())
     except ValueError: was = {}
+    for f in (PROFILE, BOOST):
+        with contextlib.suppress(OSError):
+            if f.name in was: f.write_text(was[f.name])
     for p in panels():
         with contextlib.suppress(OSError):
             (p / "bl_power").write_text("0"); top = int((p / "max_brightness").read_text())
@@ -358,6 +379,7 @@ def sleep_loop():
         keys = Buttons()
         while True:
             due = time.time() + (soon or gap(s) * 60); soon = 0
+            due = quiet_until(s, due) or due
             ALARM.write_text("0"); ALARM.write_text(str(int(due)))
             go_dark()                              # before sleeping, so a check doesn't flash the screen
             rc = subprocess.run(SLEEP, env=env).returncode
@@ -453,7 +475,7 @@ class Daemon:
             for _ in range(30):                    # Wi-Fi comes back a few seconds after the rest
                 if person.is_set() or report(): break
                 time.sleep(1)
-            work(person.is_set)
+            work(lambda: person.is_set() or bool(quiet_until(load(), time.time())))
         except Exception as e: log("install while asleep:", repr(e))
         finally:
             over.set(); t.join(); keys.close(); block.terminate(); block.wait()
@@ -466,6 +488,7 @@ HELP = """\
   pietersite-remote pair         show the code to scan with the phone app
   pietersite-remote status       what is set, and what is being installed
   pietersite-remote every 10     minutes between checks while asleep on battery (3 to 240)
+  pietersite-remote quiet 23-8   hours when it never wakes itself, or: quiet off
   pietersite-remote battery 30   don't install below this charge unless plugged in
   pietersite-remote off | on     stop or start checking
   pietersite-remote unpair       forget the phone
@@ -487,7 +510,7 @@ def pair():
 
 def main(a):
     cmd = a[0] if a else ""
-    if cmd not in ("pair", "status", "every", "battery", "on", "off", "unpair", "daemon", "sleep"): print(HELP, end=""); return 0
+    if cmd not in ("pair", "status", "every", "quiet", "battery", "on", "off", "unpair", "daemon", "sleep"): print(HELP, end=""); return 0
     if os.geteuid() and ROOT == Path("/"): os.execvp("sudo", ["sudo", "/usr/bin/pietersite-remote", *a])
     if cmd == "sleep": return sleep_loop()
     if cmd == "daemon": signal.signal(signal.SIGTERM, lambda *_: (light_up(), os._exit(0))); return Daemon().run()
@@ -496,6 +519,10 @@ def main(a):
         lo, hi = (3, 240) if cmd == "every" else (5, 100)
         if len(a) != 2 or not a[1].isdigit() or not lo <= int(a[1]) <= hi: sys.exit(f"Give a number from {lo} to {hi}.")
         with saved() as s: s[cmd] = int(a[1])
+    elif cmd == "quiet":
+        m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", a[1]) if len(a) == 2 else None
+        if a[1:] != ["off"] and not (m and int(m[1]) < 24 and int(m[2]) < 24): sys.exit("Give two hours like 23-8, or: quiet off")
+        with saved() as s: s["quiet"] = [int(m[1]), int(m[2])] if m else None
     elif cmd in ("on", "off"):
         with saved() as s: s["on"] = cmd == "on"
     elif cmd == "unpair":
@@ -503,5 +530,6 @@ def main(a):
     s = load()
     if not s["topic"]: print("Not paired with a phone. Run: pietersite-remote pair"); return 0
     print(f"{'On' if s['on'] else 'Off'}. While asleep it checks every {s['every']} minutes ({min(s['every'], s['charging'])} on the charger). It needs {s['battery']}% battery or a charger to install.")
+    if s["quiet"]: print(f"It never wakes itself between {s['quiet'][0]}:00 and {s['quiet'][1]}:00.")
     for j in s["jobs"]: print(f"  {j['name']}: {j['state']}{' %d%%' % j['pct'] if j['state'] == 'downloading' else ''}{'. ' + j['note'] if j['note'] else ''}")
     return 0

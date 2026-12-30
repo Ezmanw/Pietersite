@@ -5,9 +5,9 @@ import asyncio, json, os, subprocess, sys, tempfile, threading, time, urllib.req
 from pathlib import Path
 repo = Path(__file__).resolve().parent.parent
 T = Path(tempfile.mkdtemp()); M = T / "m"; HOME = T / "home"; NT = "http://127.0.0.1:18090"
-for d in ("sys/class/rtc/rtc0", "sys/class/power_supply/BAT0", "sys/class/power_supply/ACAD", "sys/class/backlight/amdgpu_bl0", "proc/77", "run/pietersite-remote", "bin"): (M / d).mkdir(parents=True)
+for d in ("sys/class/rtc/rtc0", "sys/class/power_supply/BAT0", "sys/class/power_supply/ACAD", "sys/class/backlight/amdgpu_bl0", "proc/77", "sys/firmware/acpi", "sys/devices/system/cpu/cpufreq", "run/pietersite-remote", "bin"): (M / d).mkdir(parents=True)
 bl = M / "sys/class/backlight/amdgpu_bl0"; bat = M / "sys/class/power_supply/BAT0/capacity"; ac = M / "sys/class/power_supply/ACAD/online"
-for f, v in ((bl / "brightness", "120"), (bl / "bl_power", "0"), (bl / "max_brightness", "255"), (bat, "81"), (ac, "0"), (M / "sys/class/rtc/rtc0/wakealarm", ""), (M / "proc/77/cmdline", "x")): f.write_text(v)
+for f, v in ((bl / "brightness", "120"), (bl / "bl_power", "0"), (bl / "max_brightness", "255"), (bat, "81"), (ac, "0"), (M / "sys/firmware/acpi/platform_profile", "balanced"), (M / "sys/firmware/acpi/platform_profile_choices", "low-power balanced performance"), (M / "sys/devices/system/cpu/cpufreq/boost", "1"), (M / "sys/class/rtc/rtc0/wakealarm", ""), (M / "proc/77/cmdline", "x")): f.write_text(v)
 apps = HOME / ".steam/steam/steamapps"; apps.mkdir(parents=True)
 # Sleep: jump to the alarm, or stop short of it as if someone pressed the power button. Notes the brightness it slept with.
 (M / "bin/sleep.py").write_text(f"""
@@ -15,6 +15,8 @@ import pathlib, sys
 m = pathlib.Path({str(M)!r}); n = m / "naps"; naps = n.read_text().split() if n.exists() else []
 kind = naps.pop(0) if naps else "person"; n.write_text(" ".join(naps))
 with open(m / "slept", "a") as f: f.write(kind + ":" + (m / "sys/class/backlight/amdgpu_bl0/brightness").read_text() + "\\n")
+(m / "slept-with").write_text((m / "sys/firmware/acpi/platform_profile").read_text() + " " + (m / "sys/devices/system/cpu/cpufreq/boost").read_text())
+(m / "alarm-was").write_text((m / "sys/class/rtc/rtc0/wakealarm").read_text())
 if kind == "fail": sys.exit(1)
 (m / "clock").write_text("late" if kind == "alarm" else "early")
 """)
@@ -89,12 +91,21 @@ def pretend():
 def main():
     ok("the mailbox server starts", until(lambda: not subprocess.run(["curl", "-sf", NT + "/v1/health"], stdout=subprocess.DEVNULL).returncode))
     rc, naps = nap("person"); ok("without a phone, sleep is plain sleep", rc == 0 and naps == ["person:120"] and not calls())
-    with R.saved() as s: s.update(server=NT, topic=TOPIC, key=KEY, user="x")
+    with R.saved() as s: s.update(server=NT, topic=TOPIC, key=KEY, user="x", quiet=None)
     ok("the state file is private", (R.STATE / "state.json").stat().st_mode & 0o77 == 0)
 
     rc, naps = nap("alarm", "alarm", "person")
     ok("nothing to install: checks and goes back to sleep until someone wakes it", naps == ["alarm:0", "alarm:0", "person:0"])
     ok("the screen comes back as it was", bright() == "120" and (bl / "bl_power").read_text() == "0" and not R.DARK.exists())
+    ok("low power while asleep, and back to normal after", (M / "slept-with").read_text() == "low-power 0" and R.PROFILE.read_text() == "balanced" and R.BOOST.read_text() == "1")
+    os.environ["TZ"] = "Europe/London"; time.tzset(); q = lambda h, m, s=dict(quiet=[23, 8]): R.quiet_until(s, time.mktime((2026, 12, 31, h, m, 0, 0, 0, -1)))
+    ok("quiet hours run past midnight and new year", time.localtime(q(23, 5))[:5] == (2027, 1, 1, 8, 0) and time.localtime(q(3, 0))[:5] == (2026, 12, 31, 8, 0) and not q(8, 0) and not q(22, 59) and not q(3, 0, dict(quiet=None)))
+    h = time.localtime().tm_hour
+    with R.saved() as s: s["quiet"] = [h, (h + 3) % 24]
+    due = R.quiet_until(R.load(), time.time()); nap("person"); asked = float((M / "alarm-was").read_text())
+    ok("in quiet hours the alarm is set for when they end", abs(asked - due) < 2 and time.localtime(due).tm_hour == (h + 3) % 24)
+    with R.saved() as s: s["quiet"] = None
+    rc, naps = nap("alarm", "alarm", "person")
     ok("programs are frozen once and thawed at the end", calls().count("freeze user.slice") == 1 and calls().strip().endswith("thaw user.slice"))
     ok("Wi-Fi is turned on for a check and off again", calls().count("Sleep b false") == 2 == calls().count("Sleep b true"))
     rc, naps = nap("fail"); ok("a failed sleep is reported and the screen comes back", rc == 1 and bright() == "120" and "thaw" in calls())

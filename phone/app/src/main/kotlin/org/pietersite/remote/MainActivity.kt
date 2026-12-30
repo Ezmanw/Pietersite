@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
     }
     val p = pick
     if (forget) return Ask("Disconnect this Legion?", "To stop it listening to this phone as well, run pietersite-remote unpair on it.", "Disconnect", { forget = false }) { forget = false; legion.forget() }
-    if (p != null) return Confirm(p, legion.status.every, { pick = null }) {
+    if (p != null) return Confirm(p, legion.status.start(), { pick = null }) {
         pick = null; words = ""
         if (Build.VERSION.SDK_INT >= 33) allow.launch(Manifest.permission.POST_NOTIFICATIONS)
         online { legion.install(p); News.watch(c) }
@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
             trouble?.let { Spacer(Modifier.height(12.dp)); T(it, color = Orange, weight = FontWeight.Bold) }
             Spacer(Modifier.height(20.dp))
         }
-        items(legion.jobs.take(6), key = { "job" + it.id }) { j -> JobRow(j, legion.status.every) { online { legion.cancel(j) } } }
+        items(legion.jobs.take(6), key = { "job" + it.id }) { j -> JobRow(j, legion.status.start()) { online { legion.cancel(j) } } }
         item {
             if (legion.jobs.isNotEmpty()) Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -231,12 +231,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-@Composable fun JobRow(j: Job, every: Int, cancel: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Slab)) {
+@Composable fun JobRow(j: Job, start: String, cancel: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Slab)) {
     Row(Modifier.padding(16.dp, 10.dp, 6.dp, 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             T(j.app.name, weight = FontWeight.Bold, lines = 1)
             T(when (j.state) {
-                "sent" -> "Sent. Starts within $every minutes if the Legion is asleep"
+                "sent" -> "Sent. If the Legion is asleep, it starts $start"
                 "waiting" -> j.note.ifEmpty { "The Legion has it and is about to start" }
                 "downloading" -> if (j.percent > 0) "Downloading, ${j.percent}%" else "Downloading"
                 "done" -> if (j.note.isEmpty()) "Installed" else j.note
@@ -248,13 +248,13 @@ class MainActivity : ComponentActivity() {
     if (j.state == "downloading") Box(Modifier.fillMaxWidth(maxOf(.02f, j.percent / 100f)).height(3.dp).background(Orange))
 }
 
-@Composable fun Confirm(a: App, every: Int, no: () -> Unit, go: () -> Unit) {
+@Composable fun Confirm(a: App, start: String, no: () -> Unit, go: () -> Unit) {
     BackHandler(onBack = no)
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center) {
         if (a.kind == "steam") Picture(a, Modifier.fillMaxWidth().aspectRatio(460f / 215f).clip(Slant(22.dp))) else Picture(a, Modifier.size(110.dp))
         Spacer(Modifier.height(24.dp)); T(a.name, size = 28, weight = FontWeight.Black)
         if (a.about.isNotEmpty()) { Spacer(Modifier.height(6.dp)); T(a.about, color = Dim) }
-        Spacer(Modifier.height(10.dp)); T("It starts right away if the Legion is awake, or within $every minutes if it's asleep.", color = Dim)
+        Spacer(Modifier.height(10.dp)); T("It starts right away if the Legion is awake, or $start if it's asleep.", color = Dim)
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Btn("Install", go = go); Btn("Cancel", main = false, go = no) }
     }

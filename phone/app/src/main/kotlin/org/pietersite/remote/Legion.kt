@@ -12,7 +12,14 @@ import java.util.UUID
 
 data class App(val kind: String, val id: String, val name: String, val installed: Boolean = false, val about: String = "", val picture: String = "")
 data class Job(val id: String, val app: App, val state: String, val note: String, val percent: Int)
-data class Status(val at: Long = 0, val battery: Int = 0, val plugged: Boolean = false, val every: Int = 10)
+data class Status(val at: Long = 0, val battery: Int = 0, val plugged: Boolean = false, val every: Int = 10, val from: Int = 0, val to: Int = 0) {
+    /** When an install would start if the Legion is asleep now. It doesn't wake itself in its quiet hours. */
+    fun start(): String {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val quiet = if (from <= to) h in from until to else h >= from || h < to
+        return if (quiet) "after $to:00" else "within $every minutes"
+    }
+}
 
 fun picture(steamId: String) = "https://cdn.cloudflare.steamstatic.com/steam/apps/$steamId/header.jpg"
 
@@ -101,7 +108,7 @@ class Legion private constructor(c: Context) {
         val a = state.optJSONArray("jobs") ?: JSONArray()
         jobs = (0 until sent.length()).map { sent.getJSONObject(it) }.map { Job(it.getString("id"), app(it), "sent", "", 0) }.reversed() +
             (0 until a.length()).map { a.getJSONObject(it) }.map { Job(it.getString("id"), app(it), it.getString("state"), it.optString("note"), it.optInt("pct")) }.reversed()
-        status = Status(state.optLong("at"), state.optInt("battery"), state.optBoolean("plugged"), state.optInt("every", 10))
+        status = Status(state.optLong("at"), state.optInt("battery"), state.optBoolean("plugged"), state.optInt("every", 10), state.optJSONArray("quiet")?.optInt(0) ?: 0, state.optJSONArray("quiet")?.optInt(1) ?: 0)
     }
 
     companion object {
