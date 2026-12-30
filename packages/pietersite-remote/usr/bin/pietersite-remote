@@ -1,0 +1,5 @@
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/usr/lib/pietersite-remote")
+import remote
+sys.exit(remote.main(sys.argv[1:]))

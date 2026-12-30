@@ -1,0 +1,15 @@
+[Unit]
+Description=Installs asked for from the phone
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/pietersite-remote daemon
+Restart=on-failure
+RestartSec=10
+StateDirectory=pietersite-remote
+StateDirectoryMode=0700
+RuntimeDirectory=pietersite-remote
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

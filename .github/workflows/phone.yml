@@ -1,0 +1,46 @@
+name: Phone app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["phone/**", "packages/pietersite-remote/**", "tests/remote.py", ".github/workflows/phone.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Build
+        run: cd phone && gradle --console=plain assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-app
+          path: phone/app/build/outputs/apk/
+          if-no-files-found: error
+      - name: The Legion side
+        run: |
+          pip install -q cryptography websocket-client websockets
+          docker create --name ntfy binwiederhier/ntfy && docker cp ntfy:/usr/bin/ntfy "$RUNNER_TEMP/ntfy"
+          NTFY="$RUNNER_TEMP/ntfy" python3 tests/remote.py
+      - name: Let the emulator use KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Pair and install a game, from the app to a pretend Legion
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: NTFY="$RUNNER_TEMP/ntfy" bash phone/try-it.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: phone-screenshots, path: phone/shots/ }

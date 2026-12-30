@@ -1,0 +1,6 @@
+#!/bin/sh
+# In place of systemd's own suspend. If ours fails before it slept, sleep the normal way:
+# pressing the power button must always work.
+start=$(cut -d. -f1 /proc/uptime)
+/usr/bin/pietersite-remote sleep && exit 0
+[ $(($(cut -d. -f1 /proc/uptime) - start)) -gt 60 ] || exec /usr/lib/systemd/systemd-sleep suspend

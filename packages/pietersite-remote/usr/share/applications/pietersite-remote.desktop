@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Pair Phone
+Comment=Install games from your phone
+Exec=konsole --hold -e pietersite-remote pair
+Icon=pietersite
+Categories=Settings;

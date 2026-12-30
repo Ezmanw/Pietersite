@@ -1,0 +1,10 @@
+Package: pietersite-remote
+Version: 0.1.0
+Architecture: all
+Maintainer: Pietersite developers <noreply@pietersite.invalid>
+Section: games
+Priority: optional
+Depends: python3, python3-cryptography, python3-evdev, python3-websocket, qrencode, network-manager, flatpak, systemd (>= 256)
+Description: Install games on this handheld from your phone
+ Takes installs from the Pietersite Android app over the internet. While the
+ handheld sleeps it wakes itself now and then, with the screen off, to look.
